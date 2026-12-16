@@ -3325,9 +3325,9 @@ def do_claim(c: Client, req: dict, wait_timeout=None, quiet=False):
         if not quiet and (now() - t0 < 1 or int(now() - t0) % 300 < 10):
             eta = r.get("eta_s")
             print(tr(f"[gpool] queued (#{r['position']}, waited {fmt_dur(now() - t0)}, "
-                     f"about {fmt_dur(eta) if eta is not None else 'unknown'} to go)...",
+                     + (f"about {fmt_dur(eta)} to go)..." if eta is not None else "no estimate yet)..."),
                      f"[gpool] 排队中（第 {r['position']} 位，已等 {fmt_dur(now() - t0)}，"
-                     f"预计还要 {fmt_dur(eta) if eta is not None else '未知'}）…"), file=sys.stderr)
+                     + (f"预计还要 {fmt_dur(eta)}）…" if eta is not None else "暂时估不出还要多久）…")), file=sys.stderr)
             print_why(r.get("why"))
         if wait_timeout and now() - t0 > wait_timeout:
             print(tr("[gpool] gave up waiting (--wait-timeout)", "[gpool] 排队超时"), file=sys.stderr)

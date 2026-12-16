@@ -20,7 +20,11 @@ jobs:
       - name: compile
         run: python -m py_compile gpool.py
       - name: shell syntax
-        run: bash -n install.sh scripts/run-node.sh hooks/inbox-hook.sh
+        run: for f in install.sh scripts/run-node.sh hooks/inbox-hook.sh examples/*.sh; do bash -n "$f" || exit 1; done
+      - name: example runs without gpool
+        run: |
+          python examples/resumable_train.py --steps 5 --step-time 0 --ckpt-dir /tmp/ex
+          python examples/resumable_train.py --steps 8 --step-time 0 --ckpt-dir /tmp/ex | grep -q "resuming from step 5"
       - name: tests
         run: python -m unittest discover -s tests -v
       - name: demo starts

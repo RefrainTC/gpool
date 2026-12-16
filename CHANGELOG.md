@@ -1,0 +1,42 @@
+# Changelog
+
+All notable changes to gpool. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.4.0] - 2026-12-16
+
+First public release. Versions 0.1 to 0.3 were used privately on one pool; 0.4 makes everything configurable and adds what a new user needs to get started.
+
+### Added
+
+- Setup for any pool: `install.sh` with `server`, `node`, `desktop`, `client`, `agents`, `update` and `uninstall` roles; `gpool join` prints the install command for each kind of machine; GPU nodes add themselves when they first report.
+- `gpool host` (add, remove, change, lend), `gpool config` for pool-wide settings, `gpool doctor` to check a machine, and `gpool demo` to try the dashboard without a GPU.
+- English and Chinese everywhere: CLI, dashboard, Windows tray, agent guide (`lang` in `gpool config`).
+- Task dependencies: `--after LEASE` and `--after-ok` on `run`, `claim` and `sbatch`, and `gpool wait` to block until leases end.
+- `--retries N` reruns a command that exits nonzero. Reclaims are still handled by `--requeue`.
+- `--key` makes submissions idempotent: a second request with the same key and project gets the existing lease (exit code 5 for `run` and `sbatch`).
+- `--gpu-type 4090,5090` picks GPU models by substring. Slurm hosts get their model from the probe or from the host label.
+- `max_gpus_per_project` caps how many GPUs one project can hold at once, local and Slurm together.
+- Tasks get `CUDA_DEVICE_ORDER=PCI_BUS_ID` (GPU numbers match `nvidia-smi`), `GPOOL_JOB_ID` (the same across reruns) and `GPOOL_PREEMPT_FILE` (appears when the GPU is being taken back).
+- An agent whose lease has sat below 5% GPU utilization for 20 minutes gets a message about it.
+- `examples/`: a resumable training loop and a train-then-evaluate script.
+
+### Fixed
+
+- After a server restart, every lease older than 20 minutes looked idle, because the server had not seen any GPU activity yet. Idle time now counts from server start at the earliest.
+
+## [0.3.0] - 2026-12-16 (private)
+
+Detail pages for GPUs, machines and tasks; notes scoped to the pool, a project, a machine, a GPU or a task; instant messages delivered into Claude Code sessions by a hook; queue reordering and "stop this task"; automatic "this machine is idle" broadcasts; 24-hour statistics.
+
+## [0.2.0] - 2026-12-15 (private)
+
+Game-aware lending of a Windows desktop, the tray app, owner and agent tokens, history charts, a redesigned dashboard.
+
+## [0.1.0] - 2026-12-15 (private)
+
+Server, node daemon, CLI and dashboard for one pool of workstations and Slurm clusters.
+
+[Unreleased]: https://github.com/RefrainTC/MyComputePool/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/RefrainTC/MyComputePool/releases/tag/v0.4.0

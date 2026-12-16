@@ -98,6 +98,8 @@ Other files:
 - `install.sh`: installer for every role. `win/`: Windows tray, shortcuts and the activity sampler (PowerShell). `hooks/inbox-hook.sh`: the Claude Code hook. `skill/`: the Claude Code skill.
 - `AGENT_GUIDE.md` / `AGENT_GUIDE.zh.md`: what `gpool guide` prints, followed by the live machine list. Keep it short and correct: every agent reads it.
 - `tests/test_logic.py`: unit and HTTP tests with generic fixtures (`sample_conf`, `make_pool`).
+- `examples/`: a resumable training loop and a train-then-evaluate script. Keep them working: CI runs the training loop.
+- `CHANGELOG.md`: add a line under "Unreleased" for every user-visible change. `CONTRIBUTING.md` has the rules for pull requests.
 
 ### Typical customizations
 

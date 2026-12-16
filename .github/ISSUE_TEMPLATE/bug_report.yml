@@ -1,0 +1,53 @@
+name: Bug report
+description: Something doesn't work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please remove tokens, IP addresses and anything else private from what you paste.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to reproduce
+      description: Commands or clicks, as exact as you can. Does it also happen in `python3 gpool.py demo`?
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `gpool doctor`
+      description: On the machine where it goes wrong.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `gpool --version`
+      placeholder: "0.4.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: role
+    attributes:
+      label: Where does it happen?
+      multiple: true
+      options:
+        - Server
+        - Linux GPU node
+        - Windows gaming PC (WSL, tray)
+        - Slurm cluster
+        - Dashboard
+        - CLI or agent integration
+        - Installer
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: "Server: `journalctl --user -u gpool-server -n 100`. Node: `journalctl --user -u gpool-node -n 100` or `~/.local/state/gpool/node.log`."
+      render: text
