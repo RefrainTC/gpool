@@ -6,6 +6,8 @@ All notable changes to gpool. The format follows [Keep a Changelog](https://keep
 
 ### Added
 
+- Per-cluster Slurm settings for group accounts: `slurm_user` (your name on that cluster, when it differs from the pool's), `shared_account` (several people submit as one user; only the jobs gpool submitted count as yours for `max_gpus` and on the dashboard, and agents are told to touch only their own job ids) and `sbatch_args` (added to every `gpool sbatch` there, e.g. `--qos=...`). `gpool host add` takes `--slurm-user`, `--shared-account` and `--sbatch-args`.
+- `gpool status` lists at most 6 Slurm users per cluster, and the dashboard at most 5 queued users, with a count of the rest. Big shared clusters have dozens.
 - A dashboard password, so a phone or another browser can log in without a token. Set it under Settings or with `gpool password`. The server stores a salted PBKDF2 hash, and an address that gets it wrong 10 times in 10 minutes is refused for the rest of those 10 minutes.
 - `#settings` opens Settings directly.
 - [docs/tips.md](docs/tips.md) (and a Chinese version): Tailscale, logging in on a phone, Linux services, Slurm over ssh, the gaming PC, working with agents.
