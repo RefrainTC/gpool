@@ -24,7 +24,7 @@ gpool config --client lang=en                 # this machine's CLI only (also: G
 |---|---|---|
 | `lang` | `en` | Language of the dashboard (each viewer can override it in Settings) and of everything the server writes: reasons, events, messages to agents. `en` or `zh`. |
 | `owner_name` | `""` | Shown as the author of your notes and messages ("owner" if empty). |
-| `slurm_user` | the server's user | Your user name on the Slurm clusters, used to count "your" jobs against `max_gpus`. |
+| `slurm_user` | the server's user | Your user name on the Slurm clusters, used to count "your" jobs against `max_gpus`. A cluster where your name differs sets its own `slurm_user`. |
 | `auto_add_nodes` | `true` | A node reporting from an unknown machine is added as a local host. Turn off to accept only machines you added with `gpool host add`. |
 | `max_gpus_per_project` | `null` | One project may hold at most this many GPUs at once, local and Slurm together. Stops one agent's sweep from taking the whole pool. `null` = no cap. |
 
@@ -78,6 +78,9 @@ gpool host rm box2                                    # ends its leases and forg
 | `gpu_probe` | see [slurm.md](slurm.md) | Shell command printing per-GPU status. |
 | `disk_path` | `$HOME` | Disk shown on the dashboard. |
 | `tz_hours` | detected | The cluster's UTC offset, if `date +%z` there is wrong. |
+| `slurm_user` | the pool's `slurm_user` | Your user name on this cluster, if it differs from the others. |
+| `shared_account` | `false` | Several people submit as this one user (a group account). Only the jobs gpool submitted count as yours, for `max_gpus` and on the dashboard; the rest show as other people's. Agents are told to touch only the job ids gpool gave them. |
+| `sbatch_args` | `""` | Arguments `gpool sbatch` adds to every submission there, before the agent's own (which win on conflict), e.g. `--qos=myqos --account=lab`. |
 
 ## Notes
 

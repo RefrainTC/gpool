@@ -960,7 +960,9 @@ function renderHosts() {
       if (h.yield_to && h.yield_to.length) chips.push(tr(`yields when ${list(h.yield_to)} queue`, `${list(h.yield_to)} 排队时让路`));
       if (h.max_hours) chips.push(tr(`max ${h.max_hours} h per job`, `单作业最长 ${h.max_hours} 小时`));
       if (s) {
-        const pend = Object.entries(s.users || {}).filter(([, v]) => v.pending).map(([u, v]) => tr(`${u} queued ${v.pending}`, `${u} 排队 ${v.pending} 张`));
+        const pq = Object.entries(s.users || {}).filter(([, v]) => v.pending).sort((a, b) => b[1].pending - a[1].pending);
+        const pend = pq.slice(0, 5).map(([u, v]) => tr(`${u} queued ${v.pending}`, `${u} 排队 ${v.pending} 张`));
+        if (pq.length > 5) pend.push(tr(`${pq.length - 5} more users queued`, `另有 ${pq.length - 5} 人排队`));   // big shared clusters
         if (pend.length) chips.push(pend.join(tr(", ", "，")));
       }
       const me = S.slurm_user;

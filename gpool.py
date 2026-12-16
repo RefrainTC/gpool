@@ -59,6 +59,7 @@ PW_ITER = 200_000         # PBKDF2 rounds for the dashboard password
 LOGIN_FAILS, LOGIN_WINDOW = 10, 600   # this many wrong passwords from one address in this many seconds: refuse for a while
 SUBMIT_TTL = 600          # a Slurm lease must be submitted within this long
 WAITER_TTL = 90           # a queued client that stops polling is dropped after this long
+USERS_SHOWN = 6            # `gpool status` lists at most this many Slurm users per cluster
 IDLE_WARN = 20 * 60       # leased GPUs below 5% util for this long are flagged "idle"
 OFFLINE_END = 5 * 60      # leases on a node that has been offline this long are ended
 GAME_CONFIRM = 15         # "heavy 3D" must last this long before it counts as the owner using the GPU
@@ -195,7 +196,8 @@ HOST_DEFAULTS = {
               "priority": 1, "gpus_allowed": None, "preemptible": False, "max_lease_hours": 72, "notes": ""},
     "slurm": {"kind": "slurm", "label": "", "ssh": "", "aliases": [], "hostnames": [], "enabled": True,
               "priority": 5, "gpus_total": 4, "gpu_mem_gb": 24, "gpu_name": "", "max_gpus": None, "yield_to": [],
-              "max_hours": 168, "partition": "", "gpu_probe": "", "disk_path": "", "tz_hours": None, "notes": ""},
+              "max_hours": 168, "partition": "", "gpu_probe": "", "disk_path": "", "tz_hours": None, "notes": "",
+              "slurm_user": "", "shared_account": False, "sbatch_args": ""},
 }
 LEND_SETTINGS = {"preemptible": True, "max_lease_hours": 24, "idle_notify_minutes": 30, "priority": 2}
 
@@ -243,6 +245,7 @@ POLICY_FIELDS = {
     "yield_to": "strlist", "max_hours": float, "ssh": str, "idle_notify_minutes": "int_or_none",
     "aliases": "strlist", "hostnames": "strlist", "gpus_total": int, "gpu_mem_gb": float, "gpu_name": str,
     "partition": str, "gpu_probe": str, "disk_path": str, "tz_hours": "float_or_none",
+    "slurm_user": str, "shared_account": bool, "sbatch_args": str,
 }
 OWNER_FIELDS = {
     "lend_when": "choice:gpu,idle", "idle_minutes": float, "preempt_on_game": bool,
@@ -582,6 +585,23 @@ class Pool:
     def slurm_user(self):
         return self.conf.get("slurm_user") or getpass.getuser()
 
+    def host_slurm_user(self, hid):
+        """The user name jobs run as on this cluster: the cluster's own slurm_user, else the pool's."""
+        return (self.hosts.get(hid) or {}).get("slurm_user") or self.slurm_user()
+
+    def mine_test(self, hid):
+        """A function job -> True if the job counts as yours on this cluster. On a shared account
+        (several people submit as one Slurm user) only the jobs gpool submitted count."""
+        user = self.host_slurm_user(hid)
+        if not (self.hosts.get(hid) or {}).get("shared_account"):
+            return lambda j: j.get("user") == user
+        ids = {l["jobid"] for l in self.leases.values() if l.get("host") == hid and l.get("jobid")}
+        return lambda j: j.get("user") == user and j.get("id") in ids
+
+    def other_user_label(self, user):
+        """Someone else's job, shown by Slurm user. On a shared account that name can be yours: mark it."""
+        return f"{user} (shared)" if user == self.slurm_user() else user
+
     def _load_state(self):
         if self.state_path.exists():
             try:
@@ -690,15 +710,17 @@ class Pool:
                 if not s.get("ok") or now() - s.get("ts", 0) > 3 * SLURM_POLL:
                     continue
                 jobs = {j["id"]: j for j in s.get("jobs", [])}
+                mine = self.mine_test(hid)
                 for g in s.get("gpus", []):
                     j = jobs.get(g.get("job"))
                     l = self._slurm_lease(hid, j["id"]) if j else None
-                    if l:
-                        label = f"S|{l.get('project') or '?'}|{j['user']}|{l.get('purpose') or j.get('name', '')}|{j['id']}"
-                    elif j and j["user"] == me:   # your own job that did not go through gpool: "unregistered"
+                    if l:   # labels say `me` (the pool's user) even where the cluster user name differs
+                        label = f"S|{l.get('project') or '?'}|{me}|{l.get('purpose') or j.get('name', '')}|{j['id']}"
+                    elif j and mine(j):   # your own job that did not go through gpool: "unregistered"
                         label = f"U|slurm|{j.get('name', '')} (job {j['id']})"
                     elif j:
-                        label = f"S|{j['user']}|{j['user']}|{j.get('name', '')}|{j['id']}"
+                        u = self.other_user_label(j["user"])
+                        label = f"S|{u}|{u}|{j.get('name', '')}|{j['id']}"
                     else:
                         label = ""
                     key = f"{hid}/{g['index']}"
@@ -886,7 +908,8 @@ class Pool:
         node_state = (s.get("node_state") or "").lower()
         down = any(k in node_state for k in ("drain", "down", "fail", "maint"))
         idle = 0 if down else max(0, total - alloc)
-        my_jobs = [j for j in jobs if j["user"] == me]
+        mine = self.mine_test(host)
+        my_jobs = [j for j in jobs if mine(j)]
         my_gpus = sum(j["gpus"] for j in my_jobs)
         seen = {j["id"] for j in jobs}
         # gpool jobs just submitted that Slurm has not listed yet count too
@@ -897,8 +920,9 @@ class Pool:
             if l["status"] in ("submitting", "queued", "running"):
                 inflight += l.get("n", 1)
         users = collections.defaultdict(lambda: {"running": 0, "pending": 0})
-        for j in jobs:
-            users[j["user"]]["running" if j["state"] == "RUNNING" else "pending"] += j["gpus"]
+        for j in jobs:   # keyed by the pool's user name for your jobs, so the dashboard sees them as yours
+            u = me if mine(j) else self.other_user_label(j["user"])
+            users[u]["running" if j["state"] == "RUNNING" else "pending"] += j["gpus"]
         t = now()
         jmap = {j["id"]: j for j in jobs}
         gview = []
@@ -910,7 +934,8 @@ class Pool:
                 g["name"] = j.get("name")   # the job name (the UI shows it on the tile)
                 last = max(j.get("start_ts") or 0, self.boot, self.gpu_active.get((host, g["index"], g.get("job")), 0))
                 g["idle_for"] = (t - last) if last else None
-                g["idle_warn"] = bool(g["idle_for"] and g["idle_for"] > IDLE_WARN and j["user"] == me)
+                g["idle_warn"] = bool(g["idle_for"] and g["idle_for"] > IDLE_WARN and mine(j))
+                g["user"] = me if mine(j) else self.other_user_label(j["user"])
             g["gpu_name"] = h.get("gpu_name") or "GPU"
             gview.append(g)
         ends = sorted(j["end_ts"] for j in jobs if j["state"] == "RUNNING" and j.get("end_ts"))
@@ -2289,9 +2314,11 @@ class Pool:
                 if hid in self.hosts:
                     raise ValueError(tr(f"{hid} already exists", f"{hid} 已经存在"))
                 opts = {}
-                for k in ("label", "ssh", "gpu_name", "partition", "gpu_probe", "disk_path"):
+                for k in ("label", "ssh", "gpu_name", "partition", "gpu_probe", "disk_path", "slurm_user", "sbatch_args"):
                     if body.get(k):
                         opts[k] = str(body[k])
+                if body.get("shared_account"):
+                    opts["shared_account"] = coerce(bool, body["shared_account"])
                 for k in ("aliases", "hostnames", "yield_to"):
                     if body.get(k):
                         opts[k] = coerce("strlist", body[k])
@@ -3023,6 +3050,13 @@ def render_guide(pool: Pool | None) -> str:
                 if h.get("yield_to"):
                     pol.append(tr(f"don't submit while {','.join(h['yield_to'])} has jobs waiting",
                                   f"{','.join(h['yield_to'])} 有排队作业时不提交"))
+                if h.get("shared_account"):
+                    pol.append(tr(f"shared account {pool.host_slurm_user(hid)}: other people's jobs run under the same name; "
+                                  "only touch (scancel, scontrol) job ids gpool gave you",
+                                  f"共用账号 {pool.host_slurm_user(hid)}：别人的作业也用这个名字；"
+                                  "只能动（scancel、scontrol）gpool 给你的作业号"))
+                if h.get("sbatch_args"):
+                    pol.append(tr(f"gpool sbatch adds {h['sbatch_args']}", f"gpool sbatch 会自动加 {h['sbatch_args']}"))
             if h.get("preemptible"):
                 pol.append(tr("the owner may reclaim it at any time", "可被主人随时收回"))
             if h.get("gpus_allowed") is not None:
@@ -3716,15 +3750,17 @@ def cmd_sbatch(args):
         raise SystemExit(tr(f"gpool: your sbatch args ask for {n_in_args} GPUs but the lease is for {n}",
                             f"gpool: sbatch 参数里是 {n_in_args} 卡，但租约是 {n} 卡"))
     host = lease["host"]
-    hostnames, ssh_alias, part = [], host, ""
+    hostnames, ssh_alias, part, extra = [], host, "", []
     st = c.get("/api/status")
     for h in st["hosts"]:
         if h["id"] == host:
             hostnames = [x.lower() for x in h.get("hostnames", [])]
             ssh_alias = h.get("ssh") or host
             part = h.get("partition") or ""
+            extra = shlex.split(h.get("sbatch_args") or "")
     if part and not any(x.startswith(("-p", "--partition")) for x in sargs):
         sargs = [f"--partition={part}"] + sargs
+    sargs = extra + sargs   # the cluster's own arguments (e.g. --qos) first, so the agent's can override them
     inner = "sbatch --parsable " + " ".join(shlex.quote(x) for x in sargs)
     if args.cd:
         inner = f"cd {shlex.quote(args.cd)} && " + inner
@@ -3914,7 +3950,8 @@ def cmd_host(args):
         body = {"name": args.name, "kind": "slurm" if args.slurm else "local", "label": args.label, "ssh": args.ssh,
                 "gpus_total": args.gpus, "gpus_per_node": args.gpus_per_node, "gpu_mem_gb": args.gpu_mem,
                 "gpu_name": args.gpu_name, "partition": args.partition, "aliases": args.alias,
-                "hostnames": args.hostname, "max_gpus": args.max_gpus, "yield_to": args.yield_to, "lend": args.lend}
+                "hostnames": args.hostname, "max_gpus": args.max_gpus, "yield_to": args.yield_to, "lend": args.lend,
+                "slurm_user": args.slurm_user, "shared_account": args.shared_account, "sbatch_args": args.sbatch_args}
         r = c.post("/api/hosts", {k: v for k, v in body.items() if v not in (None, [], False)}, owner=True)
         if not r.get("ok"):
             raise SystemExit(f"gpool host add: {r.get('error')}")
@@ -4318,8 +4355,12 @@ def cmd_status(args):
             if not sv:
                 print(tr(f"  ⚠ Slurm status unknown: {h.get('slurm_error')}", f"  ⚠ Slurm 状态未知：{h.get('slurm_error')}"))
                 continue
+            me = st.get("slurm_user")
+            ranked = sorted(sv["users"].items(), key=lambda kv: (kv[0] != me, -(kv[1]["running"] + kv[1]["pending"])))
             us = tr(", ", "，").join(tr(f"{u} {v['running']} running/{v['pending']} pending", f"{u} 跑{v['running']}/排{v['pending']}")
-                                    for u, v in sv["users"].items()) or tr("no jobs", "无作业")
+                                    for u, v in ranked[:USERS_SHOWN]) or tr("no jobs", "无作业")
+            if len(ranked) > USERS_SHOWN:   # a big shared cluster has dozens of users
+                us += tr(f", {len(ranked) - USERS_SHOWN} more users", f"，另有 {len(ranked) - USERS_SHOWN} 个用户")
             nf = tr(f"; a GPU frees up by {fmt_clock(sv['next_free_ts'])} at the latest (time limits)",
                     f"；最早 {fmt_clock(sv['next_free_ts'])} 有卡空出（按时限上限）") if sv.get("next_free_ts") else ""
             print(tr(f"  idle {sv['idle']}/{sv['total']} ({sv['effective_idle']} after pending jobs); {us}; node {sv['node_state']}{nf}",
@@ -4333,6 +4374,11 @@ def cmd_status(args):
                 pol.append(tr(f"limit {h['max_gpus']} GPUs (you have {sv['my_gpus']})", f"上限 {h['max_gpus']} 卡（你现在 {sv['my_gpus']}）"))
             if h.get("yield_to"):
                 pol.append(tr(f"yields to {','.join(h['yield_to'])}", f"给 {','.join(h['yield_to'])} 让路"))
+            if h.get("shared_account"):
+                pol.append(tr(f"shared account {h.get('slurm_user') or me}: only gpool's jobs count as yours",
+                              f"共用账号 {h.get('slurm_user') or me}：只有 gpool 提交的作业算你的"))
+            if h.get("sbatch_args"):
+                pol.append(tr(f"sbatch adds {h['sbatch_args']}", f"sbatch 自动加 {h['sbatch_args']}"))
             if pol:
                 print(tr("  policy: ", "  策略：") + tr("; ", "；").join(pol))
         for n in st.get("notes", []):
@@ -5214,6 +5260,13 @@ def main(argv=None):
     p.add_argument("--gpu-name", help=tr("Slurm: GPU model shown on the dashboard", "Slurm：面板上显示的显卡型号"))
     p.add_argument("--partition", help=tr("Slurm: partition to watch and submit to", "Slurm：要看和提交的分区"))
     p.add_argument("--max-gpus", type=int, help=tr("Slurm: cap on GPUs the pool uses at once", "Slurm：资源池同时最多用几张卡"))
+    p.add_argument("--slurm-user", help=tr("Slurm: your user name on this cluster (default: the pool's slurm_user)",
+                                           "Slurm：你在这个集群上的用户名（默认用资源池的 slurm_user）"))
+    p.add_argument("--shared-account", action="store_true",
+                   help=tr("Slurm: several people submit as this user; only jobs gpool submitted count as yours",
+                           "Slurm：多人共用这个账号；只有 gpool 提交的作业算你的"))
+    p.add_argument("--sbatch-args", help=tr("Slurm: arguments added to every sbatch, e.g. '--qos=myqos'",
+                                            "Slurm：每次 sbatch 都加的参数，例如 '--qos=myqos'"))
     p.add_argument("--yield-to", action="append", help=tr("Slurm: don't submit while these users have jobs waiting",
                                                           "Slurm：这些用户有作业排队时不提交"))
     p.add_argument("--alias", action="append", help=tr("another name for the machine", "机器的别名"))

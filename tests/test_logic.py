@@ -289,6 +289,43 @@ class PoolTest(PoolBase):
         p.housekeep()
         self.assertEqual(p.leases[lid]["status"], "ended")
 
+    def test_shared_account_cluster(self):
+        """A cluster where the whole group submits as one user: only gpool's own jobs are yours."""
+        p = self.pool
+        self.assertTrue(p.set_policy("cluster2", {"slurm_user": "lab", "shared_account": "true", "yield_to": "",
+                                                  "sbatch_args": "--qos=labqos"})["ok"])
+        p.slurm["cluster2"]["jobs"] = [{"id": "1", "user": "lab", "state": "RUNNING", "gpus": 2},   # a labmate
+                                       {"id": "2", "user": "bob", "state": "RUNNING", "gpus": 1}]
+        sv = p.slurm_view("cluster2")
+        self.assertEqual(sv["my_gpus"], 0)                       # the labmate's 2 GPUs are not yours
+        self.assertEqual(sv["users"]["lab"]["running"], 2)
+        r = p.claim(self.req(gpus=1, kinds=["slurm"], hosts=["cluster2"]))   # cap 2 is still free
+        self.assertTrue(r["ok"])
+        p.set_slurm_job(r["lease"]["id"], {"jobid": "9"})
+        p.slurm["cluster2"]["jobs"].append({"id": "9", "user": "lab", "state": "RUNNING", "gpus": 1})
+        p.slurm["cluster2"]["gpus"] = [{"index": 0, "job": "9", "user": "lab"}, {"index": 1, "job": "1", "user": "lab"}]
+        sv = p.slurm_view("cluster2")
+        self.assertEqual(sv["my_gpus"], 1)
+        self.assertEqual((sv["users"]["alice"]["running"], sv["users"]["lab"]["running"]), (1, 2))
+        self.assertEqual([g["user"] for g in sv["gpus"]], ["alice", "lab"])   # the dashboard sees yours as yours
+        p.record_history(time.time())
+        h = p.history_view(1)
+        lab = {g["key"]: h["labels"][g["points"][-1][3]] for g in h["gpus"]}
+        self.assertTrue(lab["cluster2/0"].startswith("S|p|alice|"))
+        self.assertTrue(lab["cluster2/1"].startswith("S|lab|lab|"))
+        guide = gpool.render_guide(p)
+        self.assertIn("shared account lab", guide)
+        self.assertIn("--qos=labqos", guide)
+        # not shared: every job of the cluster user counts, under the cluster's own user name
+        p.set_policy("cluster2", {"shared_account": "false"})
+        self.assertEqual(p.slurm_view("cluster2")["my_gpus"], 3)
+        # shared, and the cluster user is also the pool's user: a labmate's job is marked, not taken for yours
+        p.release(r["lease"]["id"], {})
+        p.set_policy("cluster2", {"slurm_user": "", "shared_account": "true"})
+        p.slurm["cluster2"]["jobs"] = [{"id": "5", "user": "alice", "state": "PENDING", "gpus": 1}]
+        sv = p.slurm_view("cluster2")
+        self.assertEqual((sv["my_gpus"], list(sv["users"])), (0, ["alice (shared)"]))
+
     def test_policy_update_and_persist(self):
         p = self.pool
         r = p.set_policy("cluster2", {"max_gpus": "", "yield_to": "bob, carol", "notes": "free for all at night"})
@@ -890,8 +927,10 @@ class SetupTest(unittest.TestCase):
     def test_add_remove_lend(self):
         p = gpool.Pool(self.d / "conf", self.d / "state")
         self.assertTrue(p.add_host({"name": "hpc", "kind": "slurm", "ssh": "hpc-login", "gpus_total": "8", "gpu_mem_gb": "80",
-                                    "max_gpus": "4", "yield_to": "bob,carol"})["ok"])
+                                    "max_gpus": "4", "yield_to": "bob,carol", "slurm_user": "lab", "shared_account": True,
+                                    "sbatch_args": "--qos=q"})["ok"])
         h = p.hosts["hpc"]
+        self.assertEqual((h["slurm_user"], h["shared_account"], h["sbatch_args"]), ("lab", True, "--qos=q"))
         self.assertEqual((h["ssh"], h["gpus_total"], h["gpu_mem_gb"], h["max_gpus"], h["yield_to"]),
                          ("hpc-login", 8, 80.0, 4, ["bob", "carol"]))
         self.assertFalse(p.add_host({"name": "hpc"})["ok"])                  # duplicate

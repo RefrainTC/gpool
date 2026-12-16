@@ -12,6 +12,13 @@ gpool host add cluster1 --slurm --ssh cluster1 --gpus 8 --gpu-mem 80 --as-owner
 gpool host set cluster1 max_gpus=4 yield_to=bob --as-owner     # optional limits
 ```
 
+On a group account that several people share, tell gpool your name there and that it is shared, so their jobs don't count against your limits. Arguments the cluster always needs (a QOS, an account) can be added to every submission:
+
+```bash
+gpool host add cluster2 --slurm --ssh cluster2 --gpus 64 --gpus-per-node 8 --gpu-mem 64 --partition gpu \
+    --slurm-user lab --shared-account --sbatch-args "--qos=labqos" --max-gpus 8 --as-owner
+```
+
 Each cluster is polled every 30 s with one ssh call that runs:
 
 - the per-GPU probe (`gpu_probe`, below);
