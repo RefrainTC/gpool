@@ -4,10 +4,10 @@ gpool doesn't replace Slurm. It decides **which** cluster an agent submits to, e
 
 ## Add a cluster
 
-The server must reach the cluster's login node with ssh, without a password prompt:
+The server polls the cluster's login node over ssh, and `gpool sbatch` submits over ssh from whichever machine it runs on. So the server **and every machine where agents submit jobs** need the same ssh alias, working without a password prompt (on a login node of the cluster itself, gpool submits directly). [tips.md](tips.md#make-ssh-to-the-login-node-fast-and-quiet) has an ssh config that reuses one connection.
 
 ```bash
-ssh -o BatchMode=yes cluster1 squeue | head -3     # run this on the server first
+ssh -o BatchMode=yes cluster1 squeue | head -3     # on the server and on each submitting machine
 gpool host add cluster1 --slurm --ssh cluster1 --gpus 8 --gpu-mem 80 --as-owner
 gpool host set cluster1 max_gpus=4 yield_to=bob --as-owner     # optional limits
 ```
@@ -38,7 +38,7 @@ For example, on a single-node cluster where the login node is the compute node, 
 `gpool sbatch [--host X] [-g N] [--cd DIR] -m "..." -- [sbatch args] job.sh`:
 
 1. picks a cluster with `Pool.candidates`. It skips clusters that are down or drained, that have too few GPUs per node or too little VRAM, that exceed `max_hours`, that are yielding to `yield_to` users, or that would exceed your `max_gpus`. It prefers clusters where the job starts now, then the lower `priority`;
-2. creates a lease, then runs `sbatch --parsable --gres=gpu:N [--partition=P] ARGS` over ssh;
+2. creates a lease, then runs `sbatch --parsable --gres=gpu:N [--partition=P] ARGS` over ssh from the machine where you ran `gpool sbatch`;
 3. records the job id. The lease follows the job (pending → running → done) and ends when the job leaves the queue.
 
 Agents can also `gpool claim --kind slurm` first and `gpool sbatch --lease ID` later.

@@ -4,9 +4,24 @@ All notable changes to gpool. The format follows [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Added
+
+- A dashboard password, so a phone or another browser can log in without a token. Set it under Settings or with `gpool password`. The server stores a salted PBKDF2 hash, and an address that gets it wrong 10 times in 10 minutes is refused for the rest of those 10 minutes.
+- `#settings` opens Settings directly.
+- [docs/tips.md](docs/tips.md) (and a Chinese version): Tailscale, logging in on a phone, Linux services, Slurm over ssh, the gaming PC, working with agents.
+
 ### Changed
 
 - The repository moved to github.com/RefrainTC/gpool. Old links and clones of RefrainTC/MyComputePool redirect there.
+- The login box says what to enter and where a password or the login link comes from.
+- A queued task without an estimate now says "no estimate yet" instead of "wait unknown".
+- The README was reorganized, with screenshots of every part of the dashboard in light and dark, English and Chinese.
+
+### Fixed
+
+- The demo's gaming PC showed a VRAM budget that left out its own task's memory.
+- `install.sh` claimed it installed the Claude Code skill and hook when it found only Codex.
+- docs/slurm.md said only the server needs ssh to a cluster. `gpool sbatch` submits from the machine it runs on, so that machine needs it too.
 
 ## [0.4.0] - 2026-12-16
 

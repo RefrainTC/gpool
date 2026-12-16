@@ -352,6 +352,7 @@ input,select,textarea{font:inherit;color:var(--ink);background:var(--surface);bo
 input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:transparent}
 textarea{resize:vertical;min-height:64px;width:100%}
 input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent)}
+.pw-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.pw-row input{flex:1;min-width:150px}
 
 /* Tooltip / toast / login */
 #tip{position:fixed;z-index:60;pointer-events:none;background:var(--surface);color:var(--ink);border:1px solid var(--border2);
@@ -473,9 +474,9 @@ footer{max-width:1400px;margin:0 auto;padding:0 24px 32px;font-size:12.5px;color
   <div class="card">
     <h2 style="margin:0 0 6px;font-size:18px" data-tr-en="Log in to gpool" data-tr-zh="登录 gpool">Log in to gpool</h2>
     <div class="muted small" data-tr-html="1"
-      data-tr-en="This browser needs a token the first time. On the server machine, run &lt;code&gt;gpool login-link&lt;/code&gt; and open the link it prints, or paste the owner or agent token below. The browser then remembers you (HttpOnly cookie), so you can bookmark the plain address."
-      data-tr-zh="第一次在这个浏览器打开需要 token：在服务器那台机器上运行 &lt;code&gt;gpool login-link&lt;/code&gt;，打开它给出的链接；或者把主人 / Agent token 粘贴到下面。登录后浏览器会记住（HttpOnly cookie），收藏干净的地址即可。"></div>
-    <input id="tokIn" type="password" placeholder="Paste token" data-tr-ph-en="Paste token" data-tr-ph-zh="粘贴 token" autocomplete="current-password">
+      data-tr-en="Enter the dashboard password, or a token. &lt;b&gt;No password yet?&lt;/b&gt; Set one under Settings in a browser that is already logged in, or run &lt;code&gt;gpool password&lt;/code&gt; on the server. You can also open the link that &lt;code&gt;gpool login-link&lt;/code&gt; prints on the server. This browser then remembers you."
+      data-tr-zh="输入面板密码或 token。&lt;b&gt;还没设密码？&lt;/b&gt;在已经登录的浏览器里打开「设置」设一个，或者在服务器上运行 &lt;code&gt;gpool password&lt;/code&gt;。也可以直接打开服务器上 &lt;code&gt;gpool login-link&lt;/code&gt; 打印的链接。登录后这个浏览器会记住你。"></div>
+    <input id="tokIn" type="password" placeholder="Password or token" data-tr-ph-en="Password or token" data-tr-ph-zh="密码或 token" autocomplete="current-password">
     <button class="btn primary" id="tokGo" style="width:100%;justify-content:center" data-tr-en="Log in" data-tr-zh="登录">Log in</button>
     <div class="small" id="tokErr" style="color:var(--crit);margin-top:8px"></div>
   </div>
@@ -600,8 +601,14 @@ const GSTATE = k => ({free: tr("free", "空闲"), leased: tr("leased", "租用�
 
 /* ---------------- Login / theme ---------------- */
 function showLogin() { $("#login").classList.remove("hide"); setTimeout(() => $("#tokIn").focus(), 50); }
-async function login(tok) { await api("/api/login", {token: tok}); $("#login").classList.add("hide"); tick(true); }
-$("#tokGo").onclick = () => login($("#tokIn").value.trim()).catch(e => { $("#tokErr").textContent = e.message; });
+async function login(secret) {   // not api(): its 401 handling would hide "wrong password" / "too many attempts"
+  const r = await fetch("/api/login", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({password: secret})});
+  let j = {};
+  try { j = await r.json(); } catch (e) {}
+  if (!r.ok || !j.ok) throw new Error(j.error || "HTTP " + r.status);
+  $("#tokErr").textContent = ""; $("#tokIn").value = ""; $("#login").classList.add("hide"); tick(true);
+}
+$("#tokGo").onclick = () => login($("#tokIn").value).catch(e => { $("#tokErr").textContent = e.message; });
 $("#tokIn").onkeydown = e => { if (e.key === "Enter") $("#tokGo").click(); };
 const THEMES = ["auto", "light", "dark"];
 const THEME_TXT = t => ({auto: tr("◐ Auto", "◐ 自动"), light: tr("☀ Light", "☀ 浅色"), dark: tr("☾ Dark", "☾ 深色")})[t];
@@ -624,6 +631,7 @@ async function tick(force) {
     S = s; fails = 0;
     if (syncLang()) rerenderAll(); else render();
     setConn(true);
+    if (location.hash === "#settings" && !$("#drawer").classList.contains("on")) openDrawer();   // a link straight to Settings
   } catch (e) { fails++; setConn(false, e.message); }
   if (S && (!H || Date.now() - H._t > 60000 || H._h !== range)) loadHist();
   if (S && Date.now() - stT > 60000) loadStats();
@@ -1101,7 +1109,7 @@ function renderLeases() {
     }).join("") + "</tbody></table></div>");
   setHTML($("#queue"), S.waiters.length ? `<div class="sub-h">${tr("Queue: served top to bottom", "排队：从上到下依次分配")}${own ? tr("; you can reorder it", "，可以调整顺序") : ""}</div>` +
     S.waiters.map((w, i) => `<div class="qi"><b>${i + 1}</b><span class="sw ${proj(w.project)}"></span><span class="mid"><b>${esc(w.project)}</b> · ${esc(w.holder)} <span class="muted">${esc(w.desc)}${w.host_pref && w.host_pref.length ? " · " + esc(w.host_pref.join(",")) : ""} ${esc(w.purpose || "")}</span>
-      <div class="small muted">${tr("waiting ", "已等 ")}${dur(t - w.created)} · ${w.eta_s != null ? tr(`its turn in about ${dur(w.eta_s)}`, "约 " + dur(w.eta_s) + "后轮到") : tr("wait unknown", "预计未知")}</div></span>
+      <div class="small muted">${tr("waiting ", "已等 ")}${dur(t - w.created)} · ${w.eta_s != null ? tr(`its turn in about ${dur(w.eta_s)}`, "约 " + dur(w.eta_s) + "后轮到") : tr("no estimate yet", "暂时估不出")}</div></span>
       ${own ? (i ? ib("top", tr("Move to top", "置顶"), `data-act="q" data-q="top" data-id="${esc(w.id)}"`) + ib("up", tr("Move up", "往前一位"), `data-act="q" data-q="up" data-id="${esc(w.id)}"`) : "") +
         (i < S.waiters.length - 1 ? ib("down", tr("Move down", "往后一位"), `data-act="q" data-q="down" data-id="${esc(w.id)}"`) : "") +
         ib("msg", tr("Message it", "给它发消息"), `data-act="compose" data-scope="agent" data-target="${esc(agentKey(w.holder, w.session))}" data-label="${esc(w.holder)}" data-msg="1"`) +
@@ -1326,6 +1334,7 @@ function occStrip(segs, t0, t1, W) {
 let sheet = null, sheetRange = localStorage.gpoolSheetRange || "live", sheetTimer = null, sheetData = null;
 const RANGES = () => [["live", tr("Live", "实时")], ["1", tr("1 h", "1 小时")], ["6", tr("6 h", "6 小时")], ["24", tr("24 h", "24 小时")]];
 function route() {
+  if (location.hash === "#settings") { if (S) openDrawer(); return; }
   const m = /^#(gpu|host|lease)\/(.+)$/.exec(location.hash);
   if (!m) { closeSheetUI(); return; }
   sheet = {kind: m[1], parts: m[2].split("/").map(decodeURIComponent)};
@@ -1691,7 +1700,10 @@ function openDrawer() {
   $("#drawer").classList.add("on"); $("#scrim").classList.add("on");
   if (isOwner()) loadJoin();
 }
-function closeDrawer() { $("#drawer").classList.remove("on"); if (!sheet) $("#scrim").classList.remove("on"); }
+function closeDrawer() {
+  if (location.hash === "#settings") history.replaceState("", document.title, location.pathname + location.search);
+  $("#drawer").classList.remove("on"); if (!sheet) $("#scrim").classList.remove("on");
+}
 $("#btnSettings").onclick = openDrawer; $("#drClose").onclick = closeDrawer;
 $("#scrim").onclick = () => { if ($("#drawer").classList.contains("on")) closeDrawer(); else closeSheet(); };
 document.addEventListener("keydown", e => {
@@ -1711,6 +1723,16 @@ function buildSettings() {
     <div class="lang-sel"><select id="langSel">${opt("", LANG || "", tr(`Server default (${srv})`, `跟随服务器（${srv}）`))}${opt("en", LANG, "English")}${opt("zh", LANG, ZH)}</select></div>
     <p class="hint" style="margin:8px 0 0">${own ? tr("Saved in this browser. As the owner, picking a language also makes it the server default, which agents and the command line use.", "保存在这个浏览器里。你是主人，选了语言也会设成服务器默认语言（Agent 和命令行用它）。")
       : tr("Saved in this browser only.", "只保存在这个浏览器里。")}</p></div>`;
+  if (own) html += `<div class="fs"><div style="font-weight:700;margin-bottom:4px">${tr("Password for phones and other browsers", "手机和其他浏览器的登录密码")}</div>
+    <p class="hint" style="margin:0">${S.password_set
+      ? tr("A password is set: log in with it on any device. Change it (8+ characters) or remove it here.", "已设置密码：任何设备上都能用它登录。可以在这里修改（至少 8 个字符）或删除。")
+      : tr("No password yet, so other devices need a token to log in. Set one (8+ characters) and log in with it instead, on your phone too.", "还没设密码，别的设备只能用 token 登录。设一个密码（至少 8 个字符），以后在手机上也能直接输密码登录。")}</p>
+    <form id="pwForm" class="pw-row">
+      <input name="pw1" type="password" autocomplete="new-password" placeholder="${esc(tr("New password", "新密码"))}">
+      <input name="pw2" type="password" autocomplete="new-password" placeholder="${esc(tr("Again", "再输一遍"))}">
+      <button class="btn primary" type="submit">${S.password_set ? tr("Change", "修改") : tr("Set password", "设置密码")}</button>
+      ${S.password_set ? `<button class="btn" type="button" id="pwClear">${tr("Remove", "删除")}</button>` : ""}
+    </form><div class="small" id="pwMsg" style="margin-top:6px;color:var(--crit)"></div></div>`;
   if (own) {
     html += `<form class="fs" data-pool="1"><legend>${tr("Your name", "你的名字")}<span class="sp"></span><button class="btn primary sm" type="submit">${save}</button></legend>
       <div class="fg">${fld(tr("Owner name", "主人名字"), inp("owner_name", S.owner_name || "", "text", `placeholder="${esc(tr("owner", "主人"))}" maxlength="40"`),
@@ -1764,6 +1786,20 @@ function buildSettings() {
   $("#drBody").innerHTML = html;
   $("#drBody").querySelectorAll("form").forEach(f => f.addEventListener("submit", saveForm));
   const lo = $("#logout"); if (lo) lo.onclick = async () => { await api("/api/logout", {}); location.reload(); };
+  const pf = $("#pwForm");
+  if (pf) pf.onsubmit = async e => {
+    e.preventDefault();
+    const a = pf.pw1.value, msg = $("#pwMsg");
+    if (a !== pf.pw2.value) { msg.textContent = tr("The two entries differ.", "两次输入不一样。"); return; }
+    try { await api("/api/password", {password: a}); S.password_set = true; toast(tr("Password saved", "密码已保存")); buildSettings(); }
+    catch (err) { msg.textContent = err.message; }
+  };
+  const pc = $("#pwClear");
+  if (pc) pc.onclick = async () => {
+    if (!confirm(tr("Remove the password? Other devices will need a token to log in again.", "删除密码？之后其他设备又要用 token 登录。"))) return;
+    try { await api("/api/password", {password: ""}); S.password_set = false; toast(tr("Password removed", "密码已删除")); buildSettings(); }
+    catch (err) { $("#pwMsg").textContent = err.message; }
+  };
   const jr = $("#joinReload"); if (jr) jr.onclick = () => { JOIN = null; $("#joinBox").innerHTML = joinHTML(); loadJoin(true); };
   const ls = $("#langSel");
   if (ls) ls.onchange = async () => {

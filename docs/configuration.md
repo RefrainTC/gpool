@@ -5,7 +5,7 @@ All configuration lives on the server in `~/.config/gpool/`:
 | File | What | Who edits it |
 |---|---|---|
 | `pool.json` | pool settings, machines, policies, notes | the dashboard (Settings), `gpool host/policy/config/note`, or by hand while the server is stopped |
-| `server.json` | `token` (owner), `agent_token`, `port` | created on first start; keep it private (mode 600) |
+| `server.json` | `token` (owner), `agent_token`, `port`, `password` (a salted hash, if you set one with `gpool password`) | created on first start; keep it private (mode 600) |
 | `client.json` (every machine) | `servers`, `token`, optional `owner_token`, `dashboard`, `lang` | `install.sh` |
 
 State (leases, queue, events, 24 h history) is in `~/.local/state/gpool/` on the server. You can delete it to start over; the config stays.
@@ -101,4 +101,15 @@ gpool notes                                                                 # li
 | `GPOOL_HOOK_EVERY` | inbox hook | Seconds between inbox checks per session (default 20). |
 | `GPOOL_HTTP_LOG=1` | server | Log every HTTP request. |
 
-Set inside `gpool run`: `CUDA_VISIBLE_DEVICES`, `GPOOL_LEASE`, `GPOOL_GPU_MEM_GB`, `GPOOL_RESTARTS`, and `GPOOL_DEADLINE` when the machine is lent until a time.
+Set inside `gpool run`:
+
+| Variable | Meaning |
+|---|---|
+| `CUDA_VISIBLE_DEVICES` | The leased GPUs. Inside your program they are `cuda:0` … `cuda:N-1`. |
+| `CUDA_DEVICE_ORDER=PCI_BUS_ID` | So GPU numbers match `nvidia-smi`. |
+| `GPOOL_LEASE` | This run's lease id (it changes when `--requeue` or `--retries` reruns the command). |
+| `GPOOL_JOB_ID` | Stays the same across reruns: name checkpoint and output directories after it. |
+| `GPOOL_GPU_MEM_GB` | Your VRAM budget per GPU (on a lent desktop, the memory kept for Windows is already subtracted). |
+| `GPOOL_RESTARTS` | How many times the command has been rerun. |
+| `GPOOL_PREEMPT_FILE` | A path that appears, containing the reason, when the GPU is being taken back. |
+| `GPOOL_DEADLINE` | Epoch seconds, when the machine is lent until a given time. |

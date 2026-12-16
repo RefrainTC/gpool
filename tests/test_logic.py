@@ -767,6 +767,41 @@ class HttpTest(unittest.TestCase):
         self.assertIn("HttpOnly", ck)
         self.assertIn("SameSite=Strict", ck)
 
+    def login(self, secret):
+        import http.client
+        c = http.client.HTTPConnection(*self.srv.server_address)
+        c.request("POST", "/api/login", body=json.dumps({"password": secret}), headers={"Content-Type": "application/json"})
+        r = c.getresponse()
+        return r.status, r.getheader("Set-Cookie"), json.loads(r.read() or b"null")
+
+    def test_password_login(self):
+        own, ag = self.pool.server_conf["token"], self.pool.server_conf["agent_token"]
+        self.assertIs(self.call("/api/status", token=own)[1]["password_set"], False)
+        self.assertEqual(self.call("/api/password", {"password": "longenough"}, token=ag)[0], 403)   # owner only
+        self.assertFalse(self.call("/api/password", {"password": "short"}, token=own)[1]["ok"])
+        self.assertTrue(self.call("/api/password", {"password": "correct horse"}, token=own)[1]["ok"])
+        saved = json.loads(self.pool.server_conf_path.read_text())
+        self.assertNotIn("correct horse", json.dumps(saved))           # only a salted hash is stored
+        self.assertIn("hash", saved["password"])
+        self.assertIs(self.call("/api/status", token=own)[1]["password_set"], True)
+        self.assertIsNone(self.call("/api/status", token=ag)[1]["password_set"])   # agents don't learn about it
+        code, cookie, _ = self.login("wrong password")
+        self.assertEqual((code, cookie), (401, None))
+        code, cookie, body = self.login("correct horse")
+        self.assertEqual((code, body["role"]), (200, "owner"))
+        self.assertIn("HttpOnly", cookie)
+        self.assertEqual(self.call("/api/status", cookie=cookie.split(";")[0])[1]["role"], "owner")
+        self.assertEqual(self.login(f"  {ag}\n")[2]["role"], "agent")     # tokens still work, pasted with spaces
+        self.assertTrue(self.call("/api/password", {"password": ""}, token=own)[1]["ok"])
+        self.assertEqual(self.login("correct horse")[0], 401)             # removed
+
+    def test_login_rate_limit(self):
+        own = self.pool.server_conf["token"]
+        self.call("/api/password", {"password": "correct horse"}, token=own)
+        for _ in range(gpool.LOGIN_FAILS):
+            self.assertEqual(self.login("guess")[0], 401)
+        self.assertEqual(self.login("correct horse")[0], 429)            # locked out for a while, even when right
+
 
 class ParseTest(unittest.TestCase):
     def test_gres(self):

@@ -46,6 +46,8 @@ Every route except `/api/ping`, `/install.sh` and `/dl/gpool.tar.gz` needs a tok
 | `POST /api/notes`, `/api/messages`, `/api/inbox`, `/api/messages/ID/reply` | notes and messages |
 | `GET /api/gpu/HOST/I`, `/api/host/HOST`, `/api/lease/ID?full=1` | detail pages |
 | `POST /api/hosts`, `/api/hosts/H/policy|mode|advertise`, `/api/pool` | owner: machines, policies, settings |
+| `POST /api/password` | owner: set or remove the dashboard password (`{"password": ""}` removes it) |
+| `POST /api/login` | anyone: `{"password": ...}` with the dashboard password or a token; sets the HttpOnly cookie. 10 wrong tries from one address in 10 minutes lock that address out for the rest of the 10 minutes |
 | `GET /api/join` | owner: commands to add machines |
 
 Responses carry `X-Gpool-Lang` (the CLI follows the server's language unless you set one) and `X-Gpool-Inbox` (unread messages for the calling agent).

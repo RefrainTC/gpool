@@ -34,7 +34,7 @@ Key points:
   `gpool run` task logs; answer with `gpool reply <id> "..."`.
 - Exit 5 means a task with your `--key` is already running or queued: wait for it, don't start another.
 - After a refused claim (exit 3) gpool messages you when matching GPUs free up. Claim then only if you still need them.
-- `gpool mark/policy/host/config/join/note/tell/queue --top…/stop/advertise` are the owner's commands. Don't use them
+- `gpool mark/policy/host/config/join/note/tell/queue --top…/stop/advertise/password` are the owner's commands. Don't use them
   unless the owner explicitly asks (then add `--as-owner`).
 - `export GPOOL_AGENT=<your name>`; always say what it's for with `-m` and how long with `--hours`.
 - Command not found over non-interactive ssh: `~/.local/bin/gpool`. Server unreachable (exit 4): retry once, then tell

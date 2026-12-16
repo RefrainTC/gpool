@@ -11,7 +11,7 @@ If you only need to *use* an existing pool for GPU work, read [AGENT_GUIDE.md](A
 
 - **Tokens are secrets.** The owner token (`token` in `~/.config/gpool/server.json`) can change everything; the agent token can claim GPUs. Don't print them, don't paste them into chats, issues or commits, and don't echo them in commands you show the user. Load them into a shell variable when a command needs one. `gpool join` prints commands that contain tokens: show them to the user only when the user asked for them.
 - **Ask before you touch other machines.** Running `install.sh` on a machine, adding an ssh key, opening a firewall port or enabling lingering are the user's decisions. Propose the exact command, then run it once the user says yes (or let the user run it).
-- **The owner's commands are the owner's.** `gpool mark/policy/host/config/join/note/tell/queue --top/stop/advertise` refuse to run inside an agent unless you add `--as-owner`. Add it only when the user explicitly asked for that action.
+- **The owner's commands are the owner's.** `gpool mark/policy/host/config/join/note/tell/queue --top/stop/advertise/login-link/password` refuse to run inside an agent unless you add `--as-owner`. Add it only when the user explicitly asked for that action.
 - **Don't break a running pool.** On a machine that already runs gpool, `./install.sh update` updates in place. Don't delete `~/.config/gpool` or `~/.local/state/gpool`: they hold the tokens, the policies and the history.
 
 ## Setup
@@ -57,7 +57,7 @@ gpool check -g 1                 # a candidate exists (or a clear reason per mac
 gpool run -g 1 -m "smoke test" -- python3 -c "import os; print(os.environ['CUDA_VISIBLE_DEVICES'])"   # on a GPU node
 ```
 
-Then give the user the dashboard address and tell them to run `gpool login-link` on the server to log in.
+Then give the user the dashboard address. To log in, they open the link `gpool login-link` prints on the server, and for their phone they can set a dashboard password with `gpool password` on the server or under Settings. Let them type the password themselves; don't choose one for them.
 
 Common problems:
 

@@ -14,6 +14,8 @@ from __future__ import annotations
 import argparse
 import collections
 import getpass
+import hashlib
+import hmac
 import io
 import json
 import os
@@ -53,6 +55,8 @@ HB_TTL = 150              # a heartbeat lease expires after this long without a 
 NODE_STALE = 40           # a node is offline after this long without a report
 WIN_STALE = 60            # a Windows sample older than this is ignored
 SLURM_POLL = 30           # Slurm polling interval
+PW_ITER = 200_000         # PBKDF2 rounds for the dashboard password
+LOGIN_FAILS, LOGIN_WINDOW = 10, 600   # this many wrong passwords from one address in this many seconds: refuse for a while
 SUBMIT_TTL = 600          # a Slurm lease must be submitted within this long
 WAITER_TTL = 90           # a queued client that stops polling is dropped after this long
 IDLE_WARN = 20 * 60       # leased GPUs below 5% util for this long are flagged "idle"
@@ -546,6 +550,31 @@ class Pool:
             sc.setdefault("agent_token", secrets.token_urlsafe(18))
             atomic_write_json(self.server_conf_path, sc, private=True)
         return sc
+
+    def set_password(self, pw):
+        """The owner's dashboard password (for phones and other browsers). Only a salted PBKDF2 hash is kept, in
+        server.json; an empty password removes it. Logging in with it gives the same cookie as the owner token."""
+        pw = str(pw or "")
+        with self.lock:
+            if pw and len(pw) < 8:
+                return {"ok": False, "error": tr("use at least 8 characters", "密码至少 8 个字符")}
+            if pw:
+                salt = secrets.token_bytes(16)
+                h = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, PW_ITER)
+                self.server_conf["password"] = {"salt": salt.hex(), "hash": h.hex(), "iter": PW_ITER}
+            else:
+                self.server_conf.pop("password", None)
+            atomic_write_json(self.server_conf_path, self.server_conf, private=True)
+            self.event("config", tr("dashboard password set", "设置了面板密码") if pw
+                       else tr("dashboard password removed", "删除了面板密码"))
+            return {"ok": True, "password_set": bool(pw)}
+
+    def check_password(self, pw):
+        p = self.server_conf.get("password")
+        if not p or not pw:
+            return False
+        h = hashlib.pbkdf2_hmac("sha256", str(pw).encode(), bytes.fromhex(p["salt"]), int(p.get("iter") or PW_ITER))
+        return hmac.compare_digest(h.hex(), p["hash"])
 
     def owner_name(self):
         return self.conf.get("owner_name") or tr("owner", "主人")
@@ -2474,6 +2503,7 @@ class Pool:
                 "alerts": sorted(self.alerts.values(), key=lambda a: -a["ts"]),
                 "events": list(self.events)[-80:][::-1],
                 "lan": lan_ips(), "role": role,
+                "password_set": bool(self.server_conf.get("password")) if role == "owner" else None,
                 "projects": {k: v.get("slot") for k, v in self.projects.items()},
                 "notes": self.notes_public([n for n in self.conf.get("notes", []) if self.note_active(n, t)]),
                 "messages": [self.message_public(m) for m in self.messages[-40:][::-1]] if role == "owner" else [],
@@ -2728,12 +2758,13 @@ def app_tarball() -> bytes:
 # ---------- HTTP ----------
 
 OWNER_ONLY = re.compile(r"^/api/(hosts(/[\w.*-]+/(mode|policy|advertise))?|notes(/\w+)?|messages|waiters/\w+/move"
-                        r"|lease/\w+/stop|pool|join)$")
+                        r"|lease/\w+/stop|pool|join|password)$")
 MAX_BODY = 1 << 20
 
 
 def make_handler(pool: Pool):
     tokens = {pool.server_conf["token"]: "owner", pool.server_conf["agent_token"]: "agent"}
+    login_fails, fails_lock = {}, threading.Lock()   # client address -> times of recent wrong passwords
 
     class H(BaseHTTPRequestHandler):
         server_version = "gpool/" + VERSION
@@ -2866,10 +2897,25 @@ def make_handler(pool: Pool):
                 if n > MAX_BODY:
                     return self._send(413, {"ok": False, "error": "body too large"})
                 body = json.loads(self.rfile.read(n) or b"{}") if n else {}
-                if path == "/api/login":
-                    tok = str(body.get("token") or "").strip()
-                    if tok not in tokens:
-                        return self._send(401, {"ok": False, "error": tr("wrong token", "token 不对")})
+                if path == "/api/login":   # the dashboard password, or a token
+                    ip, t = self.client_address[0], time.time()
+                    with fails_lock:
+                        recent = [x for x in login_fails.get(ip, []) if t - x < LOGIN_WINDOW]
+                        login_fails[ip] = recent
+                    if len(recent) >= LOGIN_FAILS:
+                        return self._send(429, {"ok": False, "error": tr(
+                            f"too many wrong attempts: try again in {fmt_dur(LOGIN_WINDOW - (t - recent[0]))}",
+                            f"错误次数太多：{fmt_dur(LOGIN_WINDOW - (t - recent[0]))}后再试")})
+                    secret = str(body.get("password") or body.get("token") or "")
+                    tok = secret.strip() if secret.strip() in tokens else None
+                    if not tok and pool.check_password(secret):
+                        tok = pool.server_conf["token"]
+                    if not tok:
+                        with fails_lock:
+                            login_fails.setdefault(ip, []).append(t)
+                        return self._send(401, {"ok": False, "error": tr("wrong password or token", "密码或 token 不对")})
+                    with fails_lock:
+                        login_fails.pop(ip, None)
                     return self._send(200, {"ok": True, "role": tokens[tok]}, headers={"Set-Cookie": self._cookie(tok)})
                 if path == "/api/logout":
                     return self._send(200, {"ok": True}, headers={
@@ -2915,6 +2961,8 @@ def make_handler(pool: Pool):
                     return self._send(200, pool.stop_lease(m.group(1), body))
                 if path == "/api/pool":
                     return self._send(200, pool.set_pool(body))
+                if path == "/api/password":
+                    return self._send(200, pool.set_password(body.get("password")))
                 if path == "/api/hosts":
                     if body.get("action") == "remove":
                         return self._send(200, pool.remove_host(body.get("name")))
@@ -3983,6 +4031,33 @@ def cmd_login_link(args):
                             "这台机器上没有主人 token：请在服务器上运行，或在用 --owner-token 安装过的机器上运行"))
     print(f"{c.dashboard.rstrip('/')}/?token={c.owner_token}")
     print(tr("Open it once; then bookmark ", "在浏览器里打开一次即可；之后收藏 ") + c.dashboard.rstrip("/") + "/", file=sys.stderr)
+    print(tr("On a phone or another computer it's easier to log in with a password: set one with `gpool password`.",
+             "在手机或别的电脑上，用密码登录更方便：先用 `gpool password` 设一个。"), file=sys.stderr)
+
+
+def cmd_password(args):
+    """For the owner: set a password for logging in to the dashboard (on a phone, say) instead of a token."""
+    owner_guard(args, "password")
+    c = Client()
+    if args.clear:
+        pw = ""
+    elif not sys.stdin.isatty():   # scripts: the password on stdin
+        pw = sys.stdin.readline().rstrip("\n")
+    else:
+        pw = getpass.getpass(tr("New dashboard password (at least 8 characters): ", "新的面板密码（至少 8 个字符）："))
+        if pw != getpass.getpass(tr("Again: ", "再输一遍：")):
+            raise SystemExit(tr("gpool password: the two entries differ; nothing changed",
+                                "gpool password：两次输入不一样，没有改动"))
+    if not args.clear and not pw:
+        raise SystemExit(tr("gpool password: empty password; to remove the password use --clear",
+                            "gpool password：密码是空的；要删除密码请用 --clear"))
+    r = c.post("/api/password", {"password": pw}, owner=True)
+    if not r.get("ok"):
+        raise SystemExit(f"gpool password: {r.get('error')}")
+    dash = c.dashboard.rstrip("/") + "/"
+    print(tr(f"Password set. Open {dash} on any device and log in with it.",
+             f"密码已设置。在任何设备上打开 {dash}，输入密码即可登录。") if pw
+          else tr("Password removed: the dashboard accepts only tokens now.", "密码已删除：面板现在只接受 token 登录。"))
 
 
 def cmd_guide(args):
@@ -4278,8 +4353,10 @@ def cmd_status(args):
         for i, w in enumerate(st["waiters"], 1):
             eta = w.get("eta_s")
             print(f"  {i}. {w['holder']}/{w['project']} {w['desc']} \"{w['purpose'] or ''}\" "
-                  + tr(f"waiting {fmt_dur(t - w['created'])}, about {fmt_dur(eta) if eta is not None else 'unknown'} to go",
-                       f"已等 {fmt_dur(t - w['created'])}，预计还要 {fmt_dur(eta) if eta is not None else '未知'}"))
+                  + tr(f"waiting {fmt_dur(t - w['created'])}, "
+                       + (f"about {fmt_dur(eta)} to go" if eta is not None else "no estimate yet"),
+                       f"已等 {fmt_dur(t - w['created'])}，"
+                       + (f"预计还要 {fmt_dur(eta)}" if eta is not None else "暂时估不出还要多久")))
 
 
 # ---------- gpool doctor: is this machine set up right? ----------
@@ -4414,7 +4491,10 @@ def demo_pool(d: Path, lang="en"):
                   "user": "alice", "cpu": 98.0, "rss_mb": 5100, "start_ts": T - 3 * 3600, "mine": True}])
             if ids.get("a") else gpu(1, 0, 16303, 0, "NVIDIA GeForce RTX 5080")],
             "sys": dict(SYS, cpu=20 + random.random() * 10)})
-        pool.node_report_in({"host": "desktop", "hostname": "DESKTOP-DEMO", "gpus": [gpu(0, 21000, 32607, 88, "NVIDIA GeForce RTX 5090")],
+        # before the rag-bench lease exists, only Windows uses a little VRAM (otherwise its budget would be computed too small)
+        desk_gpu = (gpu(0, 21000, 32607, 88, "NVIDIA GeForce RTX 5090") if ids.get("b")
+                    else gpu(0, 1200, 32607, 3, "NVIDIA GeForce RTX 5090"))
+        pool.node_report_in({"host": "desktop", "hostname": "DESKTOP-DEMO", "gpus": [desk_gpu],
                              "wsl": {"procs": [{"pid": 4242, "lease": ids.get("b"), "kind": "agent", "user": "alice", "cpu": 101.0,
                                                 "cmd": "python -m vllm.entrypoints.openai.api_server --model Qwen3-32B-AWQ",
                                                 "rss_mb": 12000, "start_ts": T - 2 * 3600}] if ids.get("b") else []},
@@ -5144,8 +5224,8 @@ def main(argv=None):
     p.add_argument("--as-owner", action="store_true", help=owner_help)
     p.set_defaults(fn=cmd_host)
 
-    p = sub.add_parser("config", help=tr("pool settings: lang, owner_name, slurm_user, auto_add_nodes",
-                                         "资源池设置：lang、owner_name、slurm_user、auto_add_nodes"))
+    p = sub.add_parser("config", help=tr("pool settings: lang, owner_name, slurm_user, auto_add_nodes, max_gpus_per_project",
+                                         "资源池设置：lang、owner_name、slurm_user、auto_add_nodes、max_gpus_per_project"))
     p.add_argument("kv", nargs="*", metavar="KEY=VALUE")
     p.add_argument("--client", action="store_true", help=tr("change this machine's client.json instead (e.g. lang=zh)",
                                                             "改本机的 client.json（例如 lang=zh）"))
@@ -5230,6 +5310,11 @@ def main(argv=None):
     p = sub.add_parser("login-link", help=tr("(owner) print a login link for the dashboard", "（主人）打印网页面板的登录链接"))
     p.add_argument("--as-owner", action="store_true", help=owner_help)
     p.set_defaults(fn=cmd_login_link)
+    p = sub.add_parser("password", help=tr("(owner) set a dashboard password, e.g. for logging in on a phone",
+                                           "（主人）设置面板登录密码，比如在手机上登录用"))
+    p.add_argument("--clear", action="store_true", help=tr("remove the password", "删除密码"))
+    p.add_argument("--as-owner", action="store_true", help=owner_help)
+    p.set_defaults(fn=cmd_password)
 
     p = sub.add_parser("guide", help=tr("the agent guide, with live machines and notes", "打印给 Agent 的使用说明（含实时资源与备注）"))
     p.set_defaults(fn=cmd_guide)

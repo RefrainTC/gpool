@@ -118,6 +118,6 @@ if os.environ.get("GPOOL_LEASE"):
 - 设好 `export GPOOL_AGENT=<你的名字>`（比如 `eval-agent`）。项目名默认取 git 仓库名，也可用 `--project`。面板按项目上色。
 - 每次都用 `-m` 写清楚用途，`--hours` 写预计时长。所有人（包括主人）都看得到。
 - **主人的备注和消息就是规则**（见上）。
-- `gpool mark`、`policy`、`host`、`config`、`join`、`note`、`tell`、`queue --top/--up/--down/--rm`、`stop`、`advertise` 是主人的命令。除非主人明确要求，Agent 不要用；要用时加 `--as-owner`。
+- `gpool mark`、`policy`、`host`、`config`、`join`、`note`、`tell`、`queue --top/--up/--down/--rm`、`stop`、`advertise`、`login-link`、`password` 是主人的命令。除非主人明确要求，Agent 不要用；要用时加 `--as-owner`。
 - 不要绕过 gpool 在池里的卡上起任务。没登记的进程在面板上标成"未登记"，并且算作占用。
 - 连不上服务器（退出码 4）：重试一次 `gpool status`，还不行就告诉你的用户，不要绕过资源池直接抢卡。

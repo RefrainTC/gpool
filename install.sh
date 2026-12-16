@@ -346,15 +346,15 @@ role_agents() {
     cp "$skill" "$HOME/.claude/skills/gpu-pool/SKILL.md"
     add_line "$HOME/.claude/CLAUDE.md" "$line"
     merge_hook
-    did="Claude Code"
+    did="Claude Code (skill gpu-pool, inbox hook, one line in ~/.claude/CLAUDE.md)"
   fi
   if [ -d "$HOME/.codex" ] || command -v codex >/dev/null; then
     mkdir -p "$HOME/.codex"
     add_line "$HOME/.codex/AGENTS.md" "$line"
-    did="${did:+$did + }Codex"
+    did="${did:+$did; }Codex (one line in ~/.codex/AGENTS.md)"
   fi
   if [ -n "$did" ]; then
-    say "agent integration installed for $did (skill gpu-pool, inbox hook, one line in CLAUDE.md/AGENTS.md)"
+    say "agent integration installed: $did"
   else
     [ "${1:-}" = quiet ] || warn "neither ~/.claude nor ~/.codex found: nothing to integrate. Other agents: point them to \`gpool guide\`."
   fi

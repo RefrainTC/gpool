@@ -30,6 +30,6 @@ gpool inbox                                              # 主人发给我的消
 - **主人的消息和备注必须照做**。消息会出现在你的会话里（hook）、gpool 命令的输出里和 `gpool run` 的任务日志里；处理后用 `gpool reply <消息号> "…"` 回一句。
 - 退出码 5：带同样 `--key` 的任务已经在运行或排队，等它就好，不要再起一份。
 - 申请被拒（退出码 3）后，合适的卡空出来时 gpool 会发消息提醒你。确实还需要再申请。
-- `gpool mark/policy/host/config/join/note/tell/queue --top…/stop/advertise` 是主人的命令，除非主人明确要求（届时加 `--as-owner`），Agent 不要用。
+- `gpool mark/policy/host/config/join/note/tell/queue --top…/stop/advertise/password` 是主人的命令，除非主人明确要求（届时加 `--as-owner`），Agent 不要用。
 - `export GPOOL_AGENT=<你的名字>`；每次用 `-m` 写清楚用途，`--hours` 写预计时长。
 - 非交互 ssh 找不到命令时用 `~/.local/bin/gpool`。连不上服务器（退出码 4）：重试一次，再告诉你的用户；不要绕过资源池直接抢卡。
