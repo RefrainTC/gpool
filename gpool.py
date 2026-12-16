@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""gpool (MyComputePool): a self-hosted GPU pool shared by you and your AI agents.
+"""gpool: a self-hosted GPU pool shared by you and your AI agents.
 
 One file, Python 3.8+ standard library only, three roles:
   gpool server   scheduler + web dashboard (one always-on Linux machine)
@@ -36,7 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 VERSION = "0.4.0"
-REPO_URL = "https://github.com/RefrainTC/MyComputePool"
+REPO_URL = "https://github.com/RefrainTC/gpool"
 APP_DIR = Path(__file__).resolve().parent
 CONF_DIR = Path(os.environ.get("GPOOL_CONF_DIR", str(Path.home() / ".config" / "gpool")))
 STATE_DIR = Path(os.environ.get("GPOOL_STATE_DIR", str(Path.home() / ".local" / "state" / "gpool")))

@@ -9,7 +9,7 @@
 把工作站、游戏机和 Slurm 集群账号放进同一个队列。<br>
 Agent 用一套读一遍就会的命令申请 GPU，你在网页面板上看全局、定规则。
 
-[![CI](https://github.com/RefrainTC/MyComputePool/actions/workflows/ci.yml/badge.svg)](https://github.com/RefrainTC/MyComputePool/actions/workflows/ci.yml)
+[![CI](https://github.com/RefrainTC/gpool/actions/workflows/ci.yml/badge.svg)](https://github.com/RefrainTC/gpool/actions/workflows/ci.yml)
 [![Python 3.8+](https://img.shields.io/badge/python-3.8%2B-3776ab?logo=python&logoColor=white)](#安装)
 [![零依赖](https://img.shields.io/badge/dependencies-none-2ea44f)](gpool.py)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
@@ -56,7 +56,7 @@ gpool 让每张卡同一时间只有一个主人。Agent 申请 GPU，拿到租�
 ## 不需要 GPU 也能试
 
 ```bash
-git clone https://github.com/RefrainTC/MyComputePool && cd MyComputePool
+git clone https://github.com/RefrainTC/gpool && cd gpool
 python3 gpool.py demo --lang zh    # 然后打开 http://127.0.0.1:8650/?token=demo
 ```
 
@@ -69,7 +69,7 @@ demo 在临时目录里跑一个虚构的资源池，不碰你机器上的任何
 **1. 选一台一直开着的机器当服务器**，它不需要有 GPU。
 
 ```bash
-git clone https://github.com/RefrainTC/MyComputePool && cd MyComputePool
+git clone https://github.com/RefrainTC/gpool && cd gpool
 ./install.sh server --lang zh
 gpool login-link                 # 在浏览器里打开一次打印出来的链接，之后浏览器会记住登录
 gpool join                       # 打印给各类机器用的安装命令

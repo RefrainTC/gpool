@@ -4,6 +4,10 @@ All notable changes to gpool. The format follows [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Changed
+
+- The repository moved to github.com/RefrainTC/gpool. Old links and clones of RefrainTC/MyComputePool redirect there.
+
 ## [0.4.0] - 2026-12-16
 
 First public release. Versions 0.1 to 0.3 were used privately on one pool; 0.4 makes everything configurable and adds what a new user needs to get started.
@@ -38,5 +42,5 @@ Game-aware lending of a Windows desktop, the tray app, owner and agent tokens, h
 
 Server, node daemon, CLI and dashboard for one pool of workstations and Slurm clusters.
 
-[Unreleased]: https://github.com/RefrainTC/MyComputePool/compare/v0.4.0...HEAD
-[0.4.0]: https://github.com/RefrainTC/MyComputePool/releases/tag/v0.4.0
+[Unreleased]: https://github.com/RefrainTC/gpool/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/RefrainTC/gpool/releases/tag/v0.4.0

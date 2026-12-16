@@ -21,7 +21,7 @@
 
 set -euo pipefail
 
-REPO_TARBALL="https://github.com/RefrainTC/MyComputePool/archive/refs/heads/main.tar.gz"
+REPO_TARBALL="https://github.com/RefrainTC/gpool/archive/refs/heads/main.tar.gz"
 APP="$HOME/.local/share/gpool/app"
 BIN="$HOME/.local/bin"
 CONF="$HOME/.config/gpool"

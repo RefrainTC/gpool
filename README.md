@@ -9,7 +9,7 @@
 Put your workstation, your gaming PC and your Slurm accounts into one queue.<br>
 Agents lease GPUs with a CLI they learn in one read. You watch and set the rules from a dashboard.
 
-[![CI](https://github.com/RefrainTC/MyComputePool/actions/workflows/ci.yml/badge.svg)](https://github.com/RefrainTC/MyComputePool/actions/workflows/ci.yml)
+[![CI](https://github.com/RefrainTC/gpool/actions/workflows/ci.yml/badge.svg)](https://github.com/RefrainTC/gpool/actions/workflows/ci.yml)
 [![Python 3.8+](https://img.shields.io/badge/python-3.8%2B-3776ab?logo=python&logoColor=white)](#install)
 [![No dependencies](https://img.shields.io/badge/dependencies-none-2ea44f)](gpool.py)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
@@ -59,7 +59,7 @@ It's used every day on a mixed pool of 11 GPUs (two workstations and two Slurm c
 ## Try it without a GPU
 
 ```bash
-git clone https://github.com/RefrainTC/MyComputePool && cd MyComputePool
+git clone https://github.com/RefrainTC/gpool && cd gpool
 python3 gpool.py demo              # open http://127.0.0.1:8650/?token=demo
 python3 gpool.py demo --lang zh    # 中文界面
 ```
@@ -73,7 +73,7 @@ Each machine needs Linux (or WSL2) and Python 3.8+, and the machines must reach 
 **1. Pick an always-on machine as the server.** It doesn't need a GPU.
 
 ```bash
-git clone https://github.com/RefrainTC/MyComputePool && cd MyComputePool
+git clone https://github.com/RefrainTC/gpool && cd gpool
 ./install.sh server              # add --lang zh for Chinese
 gpool login-link                 # open the printed link once; the browser stays logged in
 gpool join                       # prints the install command for each kind of machine
