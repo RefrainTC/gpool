@@ -1,0 +1,1829 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>gpool</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='7' width='26' height='18' rx='4' fill='%23257de0'/%3E%3Crect x='8' y='12' width='6' height='8' rx='1.5' fill='white'/%3E%3Crect x='18' y='12' width='6' height='8' rx='1.5' fill='white'/%3E%3C/svg%3E">
+<style>
+/* Colors: projects get fixed color slots (the color follows the project; dataviz reference palette, checked in both themes). Status colors mean status only and always come with an icon and text.
+   Dark theme follows One Dark: no pure black background or pure white text (too much contrast blurs); body text 10:1, secondary 6:1. */
+:root{
+  --page:#f5f6f8; --surface:#ffffff; --raised:#f0f2f4; --sunken:#f7f8fa; --ink:#1f2328; --ink2:#59636e; --ink3:#6e7781;
+  --grid:#e6e8eb; --base:#c4c9cf; --border:#e1e4e8; --border2:#cfd4da;
+  --accent:#257de0; --accent-ink:#0b62c4; --accent-soft:#e8f1fc; --on-accent:#ffffff; --track:#e4ebf3;
+  --good:#0aac23; --warn:#f2a600; --serious:#f18a59; --crit:#dc3c3d;
+  --warn-soft:#fff6df; --crit-soft:#fdecec; --good-soft:#e7f7ea;
+  --c0:#257de0; --c1:#f47230; --c2:#00b894; --c3:#f2a600; --c4:#ee7fac; --c5:#008a17; --c6:#6a4ce2; --c7:#ec4647;
+  --other:#c4c9cf; --owneruse:#7a828c; --hatch:#98a0a9;
+  --shadow:0 1px 2px rgba(16,24,40,.04),0 2px 8px rgba(16,24,40,.04); --pop-shadow:0 10px 32px rgba(16,24,40,.16);
+}
+:root[data-theme=dark]{
+  --page:#21252b; --surface:#282c34; --raised:#2f343e; --sunken:#252930; --ink:#dcdfe4; --ink2:#a3abb9; --ink3:#8d95a3;
+  --grid:#353b45; --base:#4b5263; --border:#363c47; --border2:#454c59;
+  --accent:#61afef; --accent-ink:#7cbdf2; --accent-soft:#2b3a4f; --on-accent:#1b1f24; --track:#343b48;
+  --good:#3fb950; --warn:#e5b443; --serious:#ef8f5f; --crit:#f06a6a;
+  --warn-soft:#3a3322; --crit-soft:#3f2a2e; --good-soft:#263a2c;
+  --c0:#338ced; --c1:#e76624; --c2:#00a888; --c3:#d28e05; --c4:#e24d8b; --c5:#0aac23; --c6:#9887ef; --c7:#eb6263;
+  --other:#5c6370; --owneruse:#8b929e; --hatch:#7f8794; --shadow:none; --pop-shadow:0 12px 36px rgba(0,0,0,.45);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme=light]){
+    --page:#21252b; --surface:#282c34; --raised:#2f343e; --sunken:#252930; --ink:#dcdfe4; --ink2:#a3abb9; --ink3:#8d95a3;
+    --grid:#353b45; --base:#4b5263; --border:#363c47; --border2:#454c59;
+    --accent:#61afef; --accent-ink:#7cbdf2; --accent-soft:#2b3a4f; --on-accent:#1b1f24; --track:#343b48;
+    --good:#3fb950; --warn:#e5b443; --serious:#ef8f5f; --crit:#f06a6a;
+    --warn-soft:#3a3322; --crit-soft:#3f2a2e; --good-soft:#263a2c;
+    --c0:#338ced; --c1:#e76624; --c2:#00a888; --c3:#d28e05; --c4:#e24d8b; --c5:#0aac23; --c6:#9887ef; --c7:#eb6263;
+    --other:#5c6370; --owneruse:#8b929e; --hatch:#7f8794; --shadow:none; --pop-shadow:0 12px 36px rgba(0,0,0,.45);
+  }
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--page);color:var(--ink);
+  font:14.5px/1.55 "Segoe UI Variable Text","Segoe UI",-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Noto Sans SC","Noto Sans CJK SC",system-ui,sans-serif}
+.num,table,.meter b,.kv b,.ch-v,time{font-variant-numeric:tabular-nums}
+code,.mono{font-family:"Cascadia Code","JetBrains Mono",Consolas,"SF Mono",Menlo,monospace;font-size:.9em}
+code{background:var(--raised);border-radius:4px;padding:1px 5px}
+a{color:var(--accent-ink)}
+button{font:inherit;color:inherit;cursor:pointer;white-space:nowrap}
+.btn{border:1px solid var(--border2);background:var(--surface);border-radius:8px;padding:6px 12px;line-height:1.3;display:inline-flex;align-items:center;gap:6px}
+.btn svg{width:15px;height:15px}
+.btn:hover{background:var(--raised)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.btn.primary:hover{filter:brightness(1.06)}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--ink2)}
+.btn.ghost:hover{background:var(--raised);color:var(--ink)}
+.btn.sm{padding:3px 10px;font-size:13px;border-radius:6px}
+.btn:disabled{opacity:.45;cursor:default}
+.ib{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:7px;border:0;background:transparent;color:var(--ink2);padding:0;flex:none}
+.ib:hover{background:var(--raised);color:var(--ink)}
+.ib svg{width:16px;height:16px}
+.muted{color:var(--ink2)} .faint{color:var(--ink3)} .small{font-size:13px}
+.hide{display:none!important}
+.clk{cursor:pointer}
+
+/* Top bar: opaque so content does not show through */
+.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:12px;padding:10px 24px;background:var(--page);border-bottom:1px solid var(--border)}
+.brand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:16.5px;white-space:nowrap}
+.brand svg{width:22px;height:22px}
+.conn{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ink2);white-space:nowrap}
+.conn i{width:8px;height:8px;border-radius:50%;background:var(--good)}
+.conn.bad i{background:var(--crit)}
+.top .sp{flex:1}
+.role{font-size:12px;border:1px solid var(--border2);border-radius:999px;padding:1px 9px;color:var(--ink2)}
+
+main{max-width:1400px;margin:0 auto;padding:20px 24px 64px;display:flex;flex-direction:column;gap:20px}
+main>*{min-width:0}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:18px 20px;box-shadow:var(--shadow);min-width:0}
+h2{font-size:16px;font-weight:700;margin:0;letter-spacing:.01em}
+.sec-h{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+.sec-h .sp{flex:1}
+.sec-h .hint{font-size:13px;color:var(--ink3)}
+
+/* Status: colored icon, text keeps the body color */
+.st{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:600;white-space:nowrap;color:var(--ink)}
+.st svg{width:15px;height:15px;flex:none}
+.st.good svg{color:var(--good)} .st.warn svg{color:var(--warn)} .st.serious svg{color:var(--serious)}
+.st.crit svg{color:var(--crit)} .st.neutral svg{color:var(--ink2)} .st.info svg{color:var(--accent)}
+.sw{display:inline-block;width:10px;height:10px;border-radius:3px;flex:none;background:var(--other)}
+.c0{background:var(--c0)}.c1{background:var(--c1)}.c2{background:var(--c2)}.c3{background:var(--c3)}
+.c4{background:var(--c4)}.c5{background:var(--c5)}.c6{background:var(--c6)}.c7{background:var(--c7)}
+.cx{background:var(--other)} .co{background:var(--owneruse)} .ca{background:var(--accent)}
+.cu{background:repeating-linear-gradient(135deg,var(--hatch) 0 2px,transparent 2px 5px);outline:1px solid var(--hatch);outline-offset:-1px}
+svg .c0{fill:var(--c0)}svg .c1{fill:var(--c1)}svg .c2{fill:var(--c2)}svg .c3{fill:var(--c3)}
+svg .c4{fill:var(--c4)}svg .c5{fill:var(--c5)}svg .c6{fill:var(--c6)}svg .c7{fill:var(--c7)}
+svg .cx{fill:var(--other)} svg .co{fill:var(--owneruse)} svg .cu{fill:url(#hatch)}
+
+/* Alerts and the global notes bar */
+#alerts,#gnotes{display:flex;flex-direction:column;gap:8px}
+#alerts:empty,#gnotes:empty{display:none}
+.alert{display:flex;gap:10px;align-items:flex-start;padding:10px 14px;border-radius:10px;border:1px solid var(--border);background:var(--crit-soft)}
+.alert svg{width:16px;height:16px;color:var(--crit);flex:none;margin-top:3px}
+.alert .sp{flex:1}
+.nbar{display:flex;gap:10px;align-items:flex-start;padding:9px 14px;border-radius:10px;border:1px solid var(--border);background:var(--warn-soft)}
+.nbar>svg{width:16px;height:16px;flex:none;margin-top:3px;color:var(--warn)}
+.nbar .sp{flex:1;min-width:0}
+
+/* Notes (inline) */
+.notes{display:flex;flex-direction:column;gap:4px;margin-top:8px}
+.nt{display:flex;gap:8px;align-items:flex-start;font-size:13.5px;line-height:1.5;padding:5px 8px 5px 10px;border-radius:8px;background:var(--sunken);border:1px solid var(--border)}
+.nt>svg{width:14px;height:14px;flex:none;margin-top:3px;color:var(--warn)}
+.nt .tx{flex:1;min-width:0;overflow-wrap:anywhere}
+.nt .meta{font-size:12px;color:var(--ink3);white-space:nowrap}
+.nt .ib{width:22px;height:22px;margin:-1px -4px -1px 0}
+.nt .ib svg{width:13px;height:13px}
+.lbl{display:inline-block;font-size:12px;font-weight:600;border-radius:5px;padding:0 6px;margin-right:6px;background:var(--raised);color:var(--ink2);white-space:nowrap}
+
+/* Lendable desktop card(s) */
+.owner{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:28px}
+.owner>*{min-width:0}
+@media (max-width:900px){.owner{grid-template-columns:minmax(0,1fr);gap:18px}}
+.o-title{display:flex;align-items:center;gap:8px;color:var(--ink2);font-size:13.5px;margin-bottom:4px}
+.o-title .clk:hover{color:var(--accent-ink)}
+.o-state{display:flex;align-items:center;gap:10px;font-size:25px;font-weight:700;letter-spacing:-.01em;margin:2px 0 4px}
+.o-state svg{width:24px;height:24px}
+.o-state.good svg{color:var(--good)} .o-state.warn svg{color:var(--warn)} .o-state.crit svg{color:var(--crit)}
+.o-state.neutral svg{color:var(--ink2)} .o-state.serious svg{color:var(--serious)}
+.o-why{color:var(--ink2);margin-bottom:16px;min-height:22px}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid var(--border2);border-radius:12px;overflow:hidden;background:var(--surface)}
+.seg button{border:0;background:transparent;padding:10px 8px;text-align:center;line-height:1.3;white-space:normal}
+.seg button+button{border-left:1px solid var(--border2)}
+.seg button b{display:block;font-size:15.5px}
+.seg button small{display:block;font-size:12.5px;color:var(--ink2);margin-top:2px}
+.seg button:hover{background:var(--raised)}
+.seg button.sel{background:var(--accent);color:var(--on-accent)}
+.seg button.sel small{color:inherit;opacity:.85}
+.seg button:disabled{cursor:default}
+.quick{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
+.until{margin-top:12px;font-size:13.5px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.until svg{width:15px;height:15px;color:var(--accent)}
+.sig{display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px 16px;font-size:13.5px;margin:0}
+.sig dt{color:var(--ink2);white-space:nowrap} .sig dd{margin:0;overflow-wrap:anywhere}
+.o-tasks{margin-top:14px;display:flex;flex-direction:column;gap:6px}
+.o-task{display:flex;gap:8px;align-items:center;font-size:13.5px;min-width:0}
+.o-task span.t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.o-task.clk:hover .t b{color:var(--accent-ink)}
+details.apps{margin-top:16px;border-top:1px solid var(--border);padding-top:12px}
+details.apps summary{cursor:pointer;color:var(--ink2);font-size:13.5px;user-select:none;list-style:none;display:flex;align-items:center;gap:6px}
+details.apps summary::-webkit-details-marker{display:none}
+details.apps summary::before{content:"▸";font-size:11px;transition:transform .15s}
+details.apps[open] summary::before{transform:rotate(90deg)}
+.apps-t{width:100%;border-collapse:collapse;margin-top:8px;font-size:13.5px}
+.apps-t td,.apps-t th{padding:6px 8px;border-bottom:1px solid var(--border);text-align:left}
+.apps-t th{font-weight:500;color:var(--ink2);font-size:12.5px}
+.apps-t td:last-child{text-align:right;white-space:nowrap}
+.tag{display:inline-block;font-size:12px;border-radius:5px;padding:1px 7px;background:var(--raised);color:var(--ink2);white-space:nowrap}
+.tag.on{background:var(--accent-soft);color:var(--accent-ink)}
+
+/* KPI */
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+@media (max-width:980px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.kpi{padding:14px 16px}
+.kpi .l{font-size:13px;color:var(--ink2)}
+.kpi .v{font-size:28px;font-weight:700;letter-spacing:-.02em;line-height:1.25;margin-top:2px;font-variant-numeric:tabular-nums}
+.kpi .v small{font-size:14.5px;font-weight:500;color:var(--ink2);margin-left:3px}
+.kpi .d{font-size:13px;color:var(--ink2);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kpi svg.spk{display:block;width:100%;height:28px;margin-top:6px}
+
+/* Machines and GPUs */
+.hosts{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,600px),1fr));gap:16px}
+.hosts>*{min-width:0}
+.host-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:2px}
+.host-h h3{margin:0;font-size:17px;font-weight:700}
+.host-h h3.clk:hover{color:var(--accent-ink)}
+.host-h .sp{flex:1}
+.host-p{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 2px}
+.chip{font-size:12.5px;border:1px solid var(--border);border-radius:6px;padding:1px 7px;color:var(--ink2);white-space:nowrap}
+.gpus{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,262px),1fr));gap:10px;margin-top:12px}
+.gpu{border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:var(--surface);min-width:0;cursor:pointer;transition:border-color .12s,background .12s}
+.gpu:hover{border-color:var(--accent);background:var(--sunken)}
+.gpu.off{opacity:.6}
+.g-h{display:flex;align-items:center;gap:8px;margin-bottom:8px;min-width:0}
+.g-h b{font-size:14px}
+.g-h .muted{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.g-h .st{margin-left:auto}
+.g-h .ib{width:24px;height:24px;margin:-3px -4px -3px 0}
+.meter{display:grid;grid-template-columns:40px minmax(0,1fr) 84px;align-items:center;gap:8px;font-size:13px;color:var(--ink2);margin-top:4px}
+.meter .bar{height:6px;background:var(--track);border-radius:3px;overflow:hidden}
+.meter .bar i{display:block;height:100%;background:var(--accent);border-radius:3px;transition:width .4s}
+.meter b{font-weight:600;color:var(--ink);text-align:right;white-space:nowrap}
+.g-x{display:flex;gap:10px;font-size:12.5px;color:var(--ink2);margin-top:6px;flex-wrap:wrap}
+.gpu svg.spk{display:block;width:100%;height:24px;margin-top:6px}
+.who{display:flex;gap:7px;align-items:center;margin-top:8px;font-size:13.5px;min-height:20px;min-width:0}
+.who .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
+.who .r{white-space:nowrap;color:var(--ink2);font-size:13px}
+.who.idle{color:var(--ink3)}
+.gnote{display:flex;gap:6px;align-items:flex-start;margin-top:8px;font-size:12.5px;color:var(--ink2);line-height:1.45}
+.gnote svg{width:13px;height:13px;flex:none;margin-top:2px;color:var(--warn)}
+.spk .ln{fill:none;stroke:var(--accent);stroke-width:1.5;stroke-linejoin:round}
+.spk .ar{fill:var(--accent);opacity:.12}
+.spk .bl{stroke:var(--grid);stroke-width:1}
+
+/* Timeline */
+.tl-wrap{position:relative;margin-top:4px}
+#tl svg{display:block;width:100%}
+#tl text{font-size:12px;fill:var(--ink2)}
+#tl text.rl{cursor:pointer} #tl text.rl:hover{fill:var(--accent-ink)}
+#tl rect[data-open]{cursor:pointer}
+#tl .gl{stroke:var(--grid);stroke-width:1}
+#tl .nowl{stroke:var(--ink);stroke-width:1.5}
+#tl .fut{opacity:.38}
+#tl .hostsep{stroke:var(--border2);stroke-width:1}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--ink2);margin-bottom:10px}
+.legend span{display:inline-flex;gap:6px;align-items:center}
+.legend .fut{opacity:.38}
+.tabs{display:inline-flex;border:1px solid var(--border2);border-radius:8px;overflow:hidden;flex:none}
+.tabs button{border:0;background:transparent;padding:3px 11px;font-size:13px;color:var(--ink2)}
+.tabs button+button{border-left:1px solid var(--border2)}
+.tabs button.sel{background:var(--raised);color:var(--ink);font-weight:600}
+
+/* Tables and lists */
+.tw{overflow-x:auto;margin:0 -4px}
+table.t{width:100%;border-collapse:collapse;font-size:13.5px}
+table.t th{font-weight:500;color:var(--ink2);font-size:12.5px;text-align:left;padding:6px 8px;border-bottom:1px solid var(--border2);white-space:nowrap}
+table.t td{padding:9px 8px;border-bottom:1px solid var(--border);vertical-align:top}
+table.t tr:last-child td{border-bottom:0}
+table.t tr.clk:hover td{background:var(--sunken)}
+table.t .p{display:flex;gap:7px;align-items:center;white-space:nowrap}
+table.t td.acts{white-space:nowrap;text-align:right;padding:5px 4px}
+.purpose{max-width:380px}
+.purpose .pg{color:var(--ink2);font-size:13px;margin-top:2px}
+.empty{color:var(--ink3);font-size:13.5px;padding:6px 0}
+.lower{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:16px;align-items:start}
+@media (max-width:1100px){.lower{grid-template-columns:minmax(0,1fr)}}
+.ev{display:flex;gap:10px;font-size:13px;padding:5px 0;border-bottom:1px solid var(--border)}
+.ev:last-child{border-bottom:0}
+.ev time{color:var(--ink3);white-space:nowrap}
+.ev span{overflow-wrap:anywhere}
+.qi{display:flex;gap:10px;align-items:center;font-size:13.5px;padding:6px 0;border-bottom:1px solid var(--border)}
+.qi:last-child{border-bottom:0}
+.qi>b{font-variant-numeric:tabular-nums;color:var(--ink2);font-weight:600;width:18px;text-align:right;flex:none}
+.qi .mid{flex:1;min-width:0}
+.sub-h{font-size:13px;color:var(--ink2);font-weight:600;margin:14px 0 4px;display:flex;align-items:center;gap:8px}
+.sub-h .sp{flex:1}
+.msg{padding:8px 0;border-bottom:1px solid var(--border);font-size:13.5px}
+.msg:last-child{border-bottom:0}
+.msg .mh{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12.5px;color:var(--ink2)}
+.msg .mh svg{width:13px;height:13px}
+.msg .mt{margin-top:2px;overflow-wrap:anywhere}
+.rp{margin:5px 0 0 14px;padding-left:10px;border-left:2px solid var(--border2);font-size:13px}
+.rp b{font-weight:600}
+.ag{display:flex;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--border);font-size:13.5px}
+.ag:last-child{border-bottom:0}
+.ag .mid{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dot{width:9px;height:9px;border-radius:50%;flex:none;background:var(--base)}
+.dot.on{background:var(--good)} .dot.act{background:transparent;border:2px solid var(--good)}
+
+/* 24-hour stats */
+.sgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+@media (max-width:700px){.sgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.sv{background:var(--sunken);border:1px solid var(--border);border-radius:10px;padding:9px 12px;min-width:0}
+.sv .l{font-size:12.5px;color:var(--ink2)}
+.sv .v{font-size:21px;font-weight:700;line-height:1.3;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sv .v small{font-size:13px;font-weight:500;color:var(--ink2);margin-left:2px}
+.sv .d{font-size:12px;color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brow{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:10px;align-items:center;font-size:13px;padding:4px 0}
+.brow .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brow .nm.clk:hover{color:var(--accent-ink)}
+.brow .rt{color:var(--ink2);white-space:nowrap;font-variant-numeric:tabular-nums}
+.sbar{display:flex;height:10px;border-radius:3px;overflow:hidden;background:var(--track);gap:2px}
+.sbar i{display:block;height:100%}
+.legend.sm{font-size:12.5px;margin:6px 0 0}
+
+/* Detail sheet (W&B style: click into a GPU / a machine / a task) */
+.scrim{position:fixed;inset:0;background:rgba(10,12,16,.38);z-index:40;opacity:0;pointer-events:none;transition:opacity .2s}
+.scrim.on{opacity:1;pointer-events:auto}
+.sheet,.drawer{position:fixed;top:0;right:0;bottom:0;background:var(--page);z-index:41;transform:translateX(100%);
+  transition:transform .22s ease;display:flex;flex-direction:column;border-left:1px solid var(--border);box-shadow:var(--pop-shadow)}
+.sheet{width:min(980px,100vw)} .drawer{width:min(560px,100vw);background:var(--surface);z-index:42}
+.sheet.on,.drawer.on{transform:none}
+.sh-h{display:flex;align-items:flex-start;gap:10px;padding:14px 20px 12px;border-bottom:1px solid var(--border);background:var(--surface)}
+.sh-h .tt{flex:1;min-width:0}
+.sh-h h2{font-size:18px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sh-h .sub{color:var(--ink2);font-size:13.5px;margin-top:2px;overflow-wrap:anywhere}
+.sh-b{overflow-y:auto;padding:16px 20px 48px;flex:1;display:flex;flex-direction:column;gap:16px}
+.sh-b>section{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 16px;min-width:0}
+.sh-b h4{margin:0 0 10px;font-size:14px;font-weight:700;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sh-b h4 .sp{flex:1}
+.sh-b h4>svg{width:15px;height:15px}
+.kvs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.kv{background:var(--sunken);border:1px solid var(--border);border-radius:9px;padding:7px 10px;min-width:0}
+.kv span{display:block;font-size:12px;color:var(--ink2)}
+.kv b{display:block;font-size:16.5px;font-weight:700;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kv small{display:block;font-size:12px;color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kv.w{grid-column:1/-1} .kv.w b{white-space:normal;overflow-wrap:anywhere;font-size:13.5px;font-weight:500}
+.kv.warn{border-color:var(--warn)}
+.charts{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,400px),1fr));gap:12px}
+.ch{min-width:0;border:1px solid var(--border);border-radius:10px;padding:8px 10px 4px;background:var(--surface)}
+.ch-h{display:flex;align-items:baseline;gap:8px;min-width:0}
+.ch-t{font-size:13px;font-weight:600;white-space:nowrap}
+.ch-v{margin-left:auto;font-size:12.5px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ch-v b{color:var(--ink);font-weight:700}
+.ch .legend{margin:2px 0 0;font-size:12px}
+.ch svg{display:block;width:100%;height:auto;margin-top:4px;touch-action:pan-y}
+.ch text{font-size:11px;fill:var(--ink3)}
+.ch .gl{stroke:var(--grid);stroke-width:1}
+.ch .ln{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.ch .xh{stroke:var(--ink2);stroke-width:1;stroke-dasharray:3 3;opacity:0}
+.ch.hov .xh{opacity:1}
+.ln.acc{stroke:var(--accent)} .ln.c0{stroke:var(--c0)} .ln.c1{stroke:var(--c1)} .ln.c2{stroke:var(--c2)} .ln.c3{stroke:var(--c3)}
+.ln.c4{stroke:var(--c4)} .ln.c5{stroke:var(--c5)} .ln.c6{stroke:var(--c6)} .ln.c7{stroke:var(--c7)}
+.occ{display:block;width:100%;height:auto;margin-top:8px}
+.ptab td.cmd{font-family:"Cascadia Code",Consolas,Menlo,monospace;font-size:12.5px;max-width:420px;overflow-wrap:anywhere;color:var(--ink2)}
+.plog{display:flex;flex-direction:column}
+.plog div{display:flex;gap:12px;font-size:13.5px;padding:4px 0;border-bottom:1px solid var(--border)}
+.plog div:last-child{border-bottom:0}
+.plog time{color:var(--ink3);white-space:nowrap;width:70px;flex:none}
+.plog .e{margin-left:auto;color:var(--ink2);white-space:nowrap}
+.glist .o-task{padding:6px 0;border-bottom:1px solid var(--border)}
+.glist .o-task:last-child{border-bottom:0}
+.glist .o-task b{display:inline-block;min-width:54px}
+
+/* Note / message popover */
+.pop{position:fixed;z-index:55;width:min(440px,calc(100vw - 16px));background:var(--surface);border:1px solid var(--border2);border-radius:12px;
+  box-shadow:var(--pop-shadow);padding:14px 14px 12px}
+.pop h5{margin:0 0 8px;font-size:14.5px;font-weight:700;display:flex;gap:8px;align-items:center}
+.pop h5>svg{width:16px;height:16px;color:var(--warn)}
+.pop h5 .sp{flex:1}
+.pop textarea{min-height:88px}
+.pop .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;font-size:13px;color:var(--ink2)}
+.pop .who2{font-size:12.5px;color:var(--ink2);margin-top:8px;line-height:1.55}
+.pop .acts{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:10px}
+.pop .pick{display:grid;grid-template-columns:120px minmax(0,1fr);gap:8px;margin-bottom:8px}
+
+/* Settings drawer */
+.dr-h{display:flex;align-items:center;gap:10px;padding:14px 20px;border-bottom:1px solid var(--border)}
+.dr-h h2{margin:0;font-size:17px}
+.dr-h .sp{flex:1}
+.dr-b{overflow-y:auto;padding:6px 20px 40px;flex:1}
+.fs{border:0;border-bottom:1px solid var(--border);padding:16px 0;margin:0}
+.fs:last-child{border-bottom:0}
+.fs legend{font-weight:700;font-size:14.5px;padding:0;margin-bottom:4px;display:flex;gap:8px;align-items:center;width:100%}
+.fs legend .sp{flex:1}
+.fs .hint{font-size:13px;color:var(--ink2);margin:0 0 10px}
+.fg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.fg .w{grid-column:1/-1}
+.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--ink2)}
+.f small{color:var(--ink3);font-size:12px}
+.f.ck{flex-direction:row;align-items:center;gap:8px;color:var(--ink)}
+input,select,textarea{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--border2);border-radius:8px;padding:6px 9px;min-width:0}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:transparent}
+textarea{resize:vertical;min-height:64px;width:100%}
+input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent)}
+
+/* Tooltip / toast / login */
+#tip{position:fixed;z-index:60;pointer-events:none;background:var(--surface);color:var(--ink);border:1px solid var(--border2);
+  border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.5;box-shadow:var(--pop-shadow);max-width:360px;opacity:0;transition:opacity .08s}
+#tip.on{opacity:1}
+#tip b{font-weight:700}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:70;display:flex;flex-direction:column;gap:8px;align-items:center}
+.tst{background:var(--ink);color:var(--surface);padding:9px 16px;border-radius:10px;font-size:13.5px;box-shadow:var(--pop-shadow);max-width:90vw}
+.tst.err{background:var(--crit);color:#fff}
+#login{position:fixed;inset:0;z-index:80;background:var(--page);display:flex;align-items:center;justify-content:center;padding:20px}
+#login .card{max-width:420px;width:100%}
+#login input{width:100%;margin:12px 0}
+footer{max-width:1400px;margin:0 auto;padding:0 24px 32px;font-size:12.5px;color:var(--ink3)}
+
+@media (max-width:640px){
+  .top{padding:10px 12px;gap:6px} .brand span.full{display:none} .top .btn{padding:6px 9px} #btnCast span{display:none}
+  main{padding:12px 10px 48px;gap:14px} .card{padding:14px;border-radius:12px}
+  .o-state{font-size:21px} .kpi .v{font-size:23px} .fg{grid-template-columns:1fr}
+  .conn span{display:none} .sh-b{padding:12px 10px 40px} .sh-h{padding:12px}
+  .brow{grid-template-columns:72px minmax(0,1fr) auto}
+}
+/* Lendable desktops, empty state, "add machines" panel */
+#owners{display:flex;flex-direction:column;gap:16px}
+#owners:empty{display:none}
+.nohosts h3{margin:0 0 4px;font-size:16px}
+.nohosts>p{margin:0 0 6px;color:var(--ink2);font-size:13.5px}
+.nohosts code{white-space:nowrap}
+.jn{padding:10px 0;border-bottom:1px solid var(--border)}
+.jn:last-child{border-bottom:0}
+.jn-h{display:flex;align-items:center;gap:8px;font-size:14px}
+.jn-h .sp{flex:1}
+.jn .d{font-size:13px;color:var(--ink2);margin-top:2px}
+.jn pre{margin:6px 0 0;padding:8px 10px;background:var(--sunken);border:1px solid var(--border);border-radius:8px;overflow-x:auto;font-size:12.5px;line-height:1.5;white-space:pre}
+.jn pre code{background:none;padding:0;font-size:inherit}
+.jn-urls{font-size:12.5px;color:var(--ink2);overflow-wrap:anywhere;margin-bottom:2px}
+.lang-sel{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+@media (max-width:640px){ .jn pre{font-size:11.5px} #btnAdd span{display:none} }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="7" width="26" height="18" rx="4" fill="var(--accent)"/><rect x="8" y="12" width="6" height="8" rx="1.5" fill="var(--surface)"/><rect x="18" y="12" width="6" height="8" rx="1.5" fill="var(--surface)"/></svg>
+    gpool<span class="full muted" id="brandName" style="font-weight:400;font-size:13.5px"></span>
+  </div>
+  <div class="conn" id="conn"><i></i><span data-tr-en="Connecting…" data-tr-zh="连接中…">Connecting…</span></div>
+  <div class="sp"></div>
+  <span class="role hide" id="role"></span>
+  <button class="btn hide" id="btnCast" data-act="compose" data-scope="global" data-target="" data-label="Global · all agents"
+    data-tr-label-en="Global · all agents" data-tr-label-zh="全局 · 所有 Agent"
+    data-tr-tip-en="To all agents: leave a global note (they see it when they claim or check resources), or broadcast right now to agents that are working"
+    data-tr-tip-zh="给所有 Agent：留全局备注（以后申请、查看资源时看到），或者立刻广播给正在工作的 Agent"
+    data-tip="To all agents"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.3v3.4h2.2l5.3 3V3.3L4.7 6.3z"/><path d="M12 6a2.6 2.6 0 010 4"/></svg><span data-tr-en="Broadcast" data-tr-zh="广播">Broadcast</span></button>
+  <button class="btn ghost" id="btnTheme" data-tr-title-en="Theme: system / light / dark" data-tr-title-zh="主题：跟随系统 / 浅色 / 深色">◐ Auto</button>
+  <button class="btn" id="btnSettings" data-tr-en="Settings" data-tr-zh="设置">Settings</button>
+</header>
+
+<main>
+  <div id="alerts"></div>
+  <div id="gnotes"></div>
+  <div id="owners"></div>
+  <section class="kpis" id="kpis"></section>
+  <section>
+    <div class="sec-h"><h2 data-tr-en="Machines & GPUs" data-tr-zh="机器与 GPU">Machines &amp; GPUs</h2><span class="hint" data-tr-en="Click a GPU or a machine name for temperature, power, clocks, processes and charts" data-tr-zh="点一张卡或机器名，看温度、功耗、频率、进程和曲线">Click a GPU or a machine name for temperature, power, clocks, processes and charts</span>
+      <span class="sp"></span><button class="btn sm hide" id="btnAdd" data-act="join"><b>+</b><span data-tr-en="Add machine" data-tr-zh="添加机器">Add machine</span></button></div>
+    <div class="hosts" id="hosts"></div>
+  </section>
+  <section class="card" id="tl-card">
+    <div class="sec-h">
+      <h2 data-tr-en="Timeline" data-tr-zh="时间线">Timeline</h2><span class="hint" data-tr-en="past · now · expected" data-tr-zh="过去 · 现在 · 预计">past · now · expected</span><span class="sp"></span>
+      <div class="tabs" id="range"><button data-h="6" data-tr-en="6 h" data-tr-zh="6 小时">6 h</button><button data-h="12" class="sel" data-tr-en="12 h" data-tr-zh="12 小时">12 h</button><button data-h="24" data-tr-en="24 h" data-tr-zh="24 小时">24 h</button></div>
+    </div>
+    <div class="legend" id="tl-legend"></div>
+    <div class="tl-wrap" id="tl"><div class="empty" data-tr-en="Loading history…" data-tr-zh="正在加载历史数据…">Loading history…</div></div>
+  </section>
+  <div class="lower">
+    <section class="card">
+      <div class="sec-h"><h2 data-tr-en="Tasks" data-tr-zh="任务">Tasks</h2><span class="hint" id="lease-sum"></span></div>
+      <div id="leases"></div>
+      <div id="queue"></div>
+    </section>
+    <section class="card">
+      <div class="sec-h"><h2 data-tr-en="Notes & messages" data-tr-zh="备注与消息">Notes &amp; messages</h2><span class="sp"></span><button class="btn sm hide" id="btnNew" data-act="compose-new" data-tr-en="New" data-tr-zh="新建">New</button></div>
+      <div id="comms"></div>
+    </section>
+  </div>
+  <div class="lower">
+    <section class="card">
+      <div class="sec-h"><h2 data-tr-en="Last 24 hours" data-tr-zh="过去 24 小时">Last 24 hours</h2><span class="hint" id="stats-hint"></span></div>
+      <div id="stats"><div class="empty" data-tr-en="Crunching numbers…" data-tr-zh="统计中…">Crunching numbers…</div></div>
+    </section>
+    <section class="card">
+      <div class="sec-h"><h2>Agents</h2><span class="hint" id="ag-sum"></span></div>
+      <div id="agents"></div>
+      <div class="sub-h"><span data-tr-en="Activity" data-tr-zh="动态">Activity</span><span class="sp"></span><button class="btn ghost sm" id="evMore">More</button></div>
+      <div id="events"></div>
+    </section>
+  </div>
+  <section class="card hide" id="recent-card">
+    <div class="sec-h"><h2 data-tr-en="Recently finished" data-tr-zh="最近结束">Recently finished</h2></div>
+    <div id="recent"></div>
+  </section>
+</main>
+<footer id="foot"></footer>
+
+<div class="scrim" id="scrim"></div>
+<aside class="sheet" id="sheet" aria-label="Details" data-tr-aria-en="Details" data-tr-aria-zh="详情">
+  <div class="sh-h"><div class="tt" id="shHead"></div><button class="btn ghost" id="shClose" data-tr-en="Close" data-tr-zh="关闭">Close</button></div>
+  <div class="sh-b" id="shBody"></div>
+</aside>
+<aside class="drawer" id="drawer" aria-label="Settings" data-tr-aria-en="Settings" data-tr-aria-zh="设置">
+  <div class="dr-h"><h2 data-tr-en="Settings" data-tr-zh="设置">Settings</h2><span class="sp"></span><button class="btn ghost" id="drClose" data-tr-en="Close" data-tr-zh="关闭">Close</button></div>
+  <div class="dr-b" id="drBody"></div>
+</aside>
+<div class="pop hide" id="pop"></div>
+<div id="tip"></div>
+<div id="toast"></div>
+<div id="login" class="hide">
+  <div class="card">
+    <h2 style="margin:0 0 6px;font-size:18px" data-tr-en="Log in to gpool" data-tr-zh="登录 gpool">Log in to gpool</h2>
+    <div class="muted small" data-tr-html="1"
+      data-tr-en="This browser needs a token the first time. On the server machine, run &lt;code&gt;gpool login-link&lt;/code&gt; and open the link it prints, or paste the owner or agent token below. The browser then remembers you (HttpOnly cookie), so you can bookmark the plain address."
+      data-tr-zh="第一次在这个浏览器打开需要 token：在服务器那台机器上运行 &lt;code&gt;gpool login-link&lt;/code&gt;，打开它给出的链接；或者把主人 / Agent token 粘贴到下面。登录后浏览器会记住（HttpOnly cookie），收藏干净的地址即可。"></div>
+    <input id="tokIn" type="password" placeholder="Paste token" data-tr-ph-en="Paste token" data-tr-ph-zh="粘贴 token" autocomplete="current-password">
+    <button class="btn primary" id="tokGo" style="width:100%;justify-content:center" data-tr-en="Log in" data-tr-zh="登录">Log in</button>
+    <div class="small" id="tokErr" style="color:var(--crit);margin-top:8px"></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+
+/* ---------------- Language ----------------
+   Effective language: this browser's choice (localStorage) → the server default (S.lang) → the browser language → English.
+   Server-generated text (events, reasons, alerts) already arrives in the server's language and is shown as is. */
+let LANG = localStorage.getItem("gpool_lang") || null;
+let S = null, H = null, ST = null, range = +(localStorage.gpoolRange || 12), evAll = false;
+const effLang = () => LANG || (S && S.lang) || (/^zh/i.test(navigator.language || "") ? "zh" : "en");
+let CUR = effLang();
+const tr = (en, zh) => (CUR === "zh" && zh != null ? zh : en);
+function applyStatic() {
+  document.documentElement.lang = CUR === "zh" ? "zh-CN" : "en";
+  document.querySelectorAll("[data-tr-en]").forEach(el => {
+    const v = tr(el.dataset.trEn, el.dataset.trZh);
+    if (el.dataset.trHtml) el.innerHTML = v; else el.textContent = v;
+  });
+  document.querySelectorAll("[data-tr-title-en]").forEach(el => { el.title = tr(el.dataset.trTitleEn, el.dataset.trTitleZh); });
+  document.querySelectorAll("[data-tr-ph-en]").forEach(el => { el.placeholder = tr(el.dataset.trPhEn, el.dataset.trPhZh); });
+  document.querySelectorAll("[data-tr-tip-en]").forEach(el => { el.dataset.tip = tr(el.dataset.trTipEn, el.dataset.trTipZh); });
+  document.querySelectorAll("[data-tr-label-en]").forEach(el => { el.dataset.label = tr(el.dataset.trLabelEn, el.dataset.trLabelZh); });
+  document.querySelectorAll("[data-tr-aria-en]").forEach(el => el.setAttribute("aria-label", tr(el.dataset.trAriaEn, el.dataset.trAriaZh)));
+  const on = S && S.owner_name;
+  $("#brandName").textContent = on ? "· " + on : "";
+  document.title = "gpool" + (on ? " · " + on : "");
+  if (typeof applyTheme === "function") applyTheme(localStorage.gpoolTheme || "auto");
+  const em = $("#evMore"); if (em) em.textContent = evAll ? tr("Less", "收起") : tr("More", "更多");
+}
+function syncLang() {   // called on every status; re-renders everything only when the language actually changed
+  const l = effLang(), changed = l !== CUR;
+  CUR = l;
+  applyStatic();
+  return changed;
+}
+const ownerName = () => (S && S.owner_name) || tr("owner", "主人");
+const MODE = m => ({owner: tr("Owner using", "主人在用"), auto: tr("Auto", "自动"), lent: tr("Lent", "借出")})[m] || m;
+const P = d => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const IC = {
+  good: '<svg viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="8" r="6.5"/><path d="M5 8.2l2 2 4-4.2" stroke="#fff" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  warn: '<svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.6L15.2 14H.8z"/><path d="M8 6v3.6" stroke="#191919" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="11.7" r=".95" fill="#191919"/></svg>',
+  serious: '<svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 1l7 7-7 7-7-7z"/><path d="M8 4.8v3.8" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="11" r=".95" fill="#fff"/></svg>',
+  crit: '<svg viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="8" r="6.5"/><path d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/></svg>',
+  neutral: '<svg viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="5.2" r="3"/><path d="M2.5 14.5c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5z"/></svg>',
+  info: '<svg viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="8" r="6.5"/><circle cx="8" cy="8" r="2.6" fill="#fff"/></svg>',
+  clock: P('<circle cx="8" cy="8" r="6.2"/><path d="M8 4.6V8l2.4 1.6"/>'),
+  note: P('<path d="M3 2.5h7l3 3v8H3z"/><path d="M5.5 7.5h5M5.5 10h4"/>'),
+  msg: P('<path d="M2.5 3h11v7.5h-6L4.5 13v-2.5h-2z"/>'),
+  cast: P('<path d="M2.5 6.3v3.4h2.2l5.3 3V3.3L4.7 6.3z"/><path d="M12 6a2.6 2.6 0 010 4"/>'),
+  stop: P('<rect x="4" y="4" width="8" height="8" rx="1.5"/>'),
+  x: P('<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>'),
+  up: P('<path d="M8 12.5v-9M4.5 7L8 3.5 11.5 7"/>'),
+  down: P('<path d="M8 3.5v9M4.5 9L8 12.5 11.5 9"/>'),
+  top: P('<path d="M3.5 3h9M8 13.5V6M4.5 9.5L8 6l3.5 3.5"/>'),
+  edit: P('<path d="M3 13l.8-3.2L10.5 3l2.5 2.5-6.8 6.7z"/>'),
+  chart: P('<path d="M2.5 13.5h11M4.5 11V8M8 11V4.5M11.5 11V7"/>'),
+  copy: P('<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V3.5a1 1 0 00-1-1h-6a1 1 0 00-1 1v6a1 1 0 001 1h2"/>'),
+};
+const icn = (k, px = 13, color) => IC[k].replace("<svg", `<svg style="width:${px}px;height:${px}px;vertical-align:-2px${color ? ";color:" + color : ""}"`);
+const st = (cls, label, tip) => `<span class="st ${cls}"${tip ? ` data-tip="${esc(tip)}"` : ""}>${IC[cls] || ""}${esc(label)}</span>`;
+const ib = (icon, tip, attrs) => `<button class="ib" data-tip="${esc(tip)}" ${attrs}>${IC[icon]}</button>`;
+
+const now = () => (S ? S.now + (Date.now() - S._recv) / 1000 : Date.now() / 1000);
+
+function dur(sec) {
+  if (sec == null || isNaN(sec)) return "—";
+  sec = Math.max(0, Math.round(sec));
+  const f = v => v.toFixed(1).replace(/\.0$/, "");
+  if (sec < 60) return tr(sec + "s", sec + " 秒");
+  if (sec < 5400) return tr(Math.round(sec / 60) + " min", Math.round(sec / 60) + " 分钟");
+  if (sec < 172800) return tr(f(sec / 3600) + " h", f(sec / 3600) + " 小时");
+  return tr(f(sec / 86400) + " d", f(sec / 86400) + " 天");
+}
+const p2 = n => String(n).padStart(2, "0");
+const hm = (ts, sec) => { const d = new Date(ts * 1000); return p2(d.getHours()) + ":" + p2(d.getMinutes()) + (sec ? ":" + p2(d.getSeconds()) : ""); };
+function clock(ts) {
+  if (!ts) return "—";
+  const d = new Date(ts * 1000), n = new Date(now() * 1000);
+  const dd = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date(n).setHours(0, 0, 0, 0)) / 864e5);
+  if (dd === 0) return hm(ts);
+  if (dd === 1) return tr("tomorrow ", "明天 ") + hm(ts);
+  if (dd === -1) return tr("yesterday ", "昨天 ") + hm(ts);
+  return `${d.getMonth() + 1}-${d.getDate()} ${hm(ts)}`;
+}
+const ago = ts => ts ? tr(dur(now() - ts) + " ago", dur(now() - ts) + "前") : "—";
+const gb = mb => mb == null ? "—" : (mb / 1024).toFixed(mb >= 10240 ? 0 : 1);
+const fx = (v, d = 0) => v == null || isNaN(v) ? "—" : (+v).toFixed(d);
+const list = a => a.join(tr(", ", "、"));
+function setHTML(el, html) { if (el && el._h !== html) { el.innerHTML = html; el._h = html; } }
+function toast(msg, err) {
+  const d = document.createElement("div");
+  d.className = "tst" + (err ? " err" : "");
+  d.textContent = msg;
+  $("#toast").appendChild(d);
+  setTimeout(() => d.remove(), err ? 6000 : 3500);
+}
+async function api(path, body) {
+  const opt = body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)};
+  const r = await fetch(path, opt);
+  if (r.status === 401) { showLogin(); throw new Error(tr("Login required", "需要登录")); }
+  let j = {};
+  try { j = await r.json(); } catch (e) {}
+  if (!r.ok || j.ok === false) throw new Error(j.error || "HTTP " + r.status);
+  return j;
+}
+const isOwner = () => S && S.role === "owner";
+const proj = p => (S && S.projects && S.projects[p] != null) ? "c" + S.projects[p] : "cx";
+const hostOf = id => S && S.hosts.find(h => h.id === id);
+const shortLabel = h => h ? ((h.label || "").split("·").slice(1).join("·").trim() || h.label || "") : "";
+const alias = h => (h.aliases && h.aliases[0]) || h.id;
+const hostTitle = h => h.label || alias(h);
+const KIND = k => ({agent: tr("started by an agent", "Agent 启动"), human: tr("started by hand", "手动"), protect: tr("protected", "受保护"),
+  "other-user": tr("other user", "其他用户"), slurm: tr("Slurm job outside gpool", "Slurm 作业没走 gpool")})[k];
+const GSTATE = k => ({free: tr("free", "空闲"), leased: tr("leased", "租用中"), unmanaged: tr("unregistered use", "未登记占用"),
+  owner: tr("owner using", "主人在用"), reserved: tr("not shared", "不开放")})[k];
+
+/* ---------------- Login / theme ---------------- */
+function showLogin() { $("#login").classList.remove("hide"); setTimeout(() => $("#tokIn").focus(), 50); }
+async function login(tok) { await api("/api/login", {token: tok}); $("#login").classList.add("hide"); tick(true); }
+$("#tokGo").onclick = () => login($("#tokIn").value.trim()).catch(e => { $("#tokErr").textContent = e.message; });
+$("#tokIn").onkeydown = e => { if (e.key === "Enter") $("#tokGo").click(); };
+const THEMES = ["auto", "light", "dark"];
+const THEME_TXT = t => ({auto: tr("◐ Auto", "◐ 自动"), light: tr("☀ Light", "☀ 浅色"), dark: tr("☾ Dark", "☾ 深色")})[t];
+function applyTheme(t) {
+  if (t === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+  localStorage.gpoolTheme = t;
+  $("#btnTheme").textContent = THEME_TXT(t);
+}
+$("#btnTheme").onclick = () => applyTheme(THEMES[(THEMES.indexOf(localStorage.gpoolTheme || "auto") + 1) % 3]);
+applyStatic();
+
+/* ---------------- Polling ---------------- */
+let timer = null, fails = 0, stT = 0;
+async function tick(force) {
+  clearTimeout(timer);
+  if (document.hidden && !force) return;
+  try {
+    const s = await api("/api/status");
+    s._recv = Date.now();
+    S = s; fails = 0;
+    if (syncLang()) rerenderAll(); else render();
+    setConn(true);
+  } catch (e) { fails++; setConn(false, e.message); }
+  if (S && (!H || Date.now() - H._t > 60000 || H._h !== range)) loadHist();
+  if (S && Date.now() - stT > 60000) loadStats();
+  timer = setTimeout(tick, fails ? Math.min(30000, 4000 * fails) : 4000);
+}
+async function loadHist() {
+  try {
+    const h = await api("/api/history?hours=" + range);
+    h._t = Date.now(); h._h = range; H = h;
+    renderHosts(); renderTimeline(); renderKpis();
+  } catch (e) {}
+}
+async function loadStats() { stT = Date.now(); try { ST = await api("/api/stats"); renderStats(); } catch (e) {} }
+function setConn(ok, msg) {
+  const c = $("#conn");
+  c.classList.toggle("bad", !ok);
+  c.querySelector("span").textContent = ok ? tr("Live · ", "实时 · ") + hm(Date.now() / 1000, true) : tr("Disconnected: ", "连接断开：") + msg;
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
+function rerenderAll() {   // after a language switch
+  applyStatic();
+  if (!S) return;
+  render(); renderStats();
+  if ($("#drawer").classList.contains("on")) buildSettings();
+  if (sheet) renderSheet();
+  if (pop) { const ta = $("#popText"); if (ta) pop.text = ta.value; drawPop(); }
+}
+
+/* ---------------- "Add machines" (owner only; GET /api/join) ---------------- */
+let JOIN = null, joinLoading = false;
+async function loadJoin(force) {
+  if (!isOwner() || joinLoading || (JOIN && !force)) return;
+  joinLoading = true;
+  try { JOIN = await api("/api/join"); } catch (e) { JOIN = {ok: false, error: e.message, items: []}; }
+  joinLoading = false;
+  renderHosts();
+  const jb = $("#joinBox"); if (jb) jb.innerHTML = joinHTML();
+}
+function joinHTML() {
+  if (!JOIN) return `<div class="empty">${tr("Loading…", "加载中…")}</div>`;
+  if (JOIN.ok === false && !(JOIN.items || []).length) return `<div class="empty">${tr("Could not load the join commands: ", "拿不到加入命令：")}${esc(JOIN.error || "")}</div>`;
+  const urls = (JOIN.urls || []).length ? `<div class="jn-urls">${tr("This server answers on", "这台服务器的地址")}: ${JOIN.urls.map(u => `<span class="mono">${esc(u)}</span>`).join(" · ")}</div>` : "";
+  const items = (JOIN.items || []).map((it, i) => `<div class="jn"><div class="jn-h"><b>${esc(it.title || it.id)}</b><span class="sp"></span>
+      <button class="btn sm" data-act="copy" data-i="${i}">${icn("copy", 13)}${tr("Copy", "复制")}</button></div>
+      ${it.desc ? `<div class="d">${esc(it.desc)}</div>` : ""}<pre><code>${esc(it.cmd || "")}</code></pre></div>`).join("");
+  return urls + (items || `<div class="empty">${tr("The server returned no join commands.", "服务器没有给出加入命令。")}</div>`);
+}
+function copyText(text) {
+  if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+  // Plain http (LAN / VPN address) is not a secure context: fall back to a hidden textarea
+  const ta = document.createElement("textarea");
+  ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0"; ta.style.left = "-9999px";
+  document.body.appendChild(ta); ta.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch (e) {}
+  ta.remove();
+  return ok ? Promise.resolve() : Promise.reject(new Error(tr("Copy failed: select the text and copy it by hand", "复制失败：请手动选中复制")));
+}
+
+/* ---------------- Notes helpers ---------------- */
+const NOTE_ORDER = {global: 0, project: 1, host: 2, gpu: 3, lease: 4};
+const notesOf = (scope, target) => (S.notes || []).filter(n => n.scope === scope && (scope === "global" || n.target === target));
+function noteRow(n, opts = {}) {
+  const hideBy = !n.by || n.by === "owner" || (S.owner_name && n.by === S.owner_name);
+  const meta = [hideBy ? "" : n.by, ago(n.ts), n.expires ? tr("until ", "到 ") + clock(n.expires) : ""].filter(Boolean).join(" · ");
+  return `<div class="nt">${IC.note}<div class="tx">${opts.label ? `<span class="lbl">${esc(n.label)}</span>` : ""}${esc(n.text)}<span class="meta"> · ${esc(meta)}</span></div>
+    ${isOwner() ? ib("edit", tr("Edit this note", "改这条备注"), `data-act="note-edit" data-id="${esc(n.id)}"`) + ib("x", tr("Delete this note", "删除这条备注"), `data-act="note-del" data-id="${esc(n.id)}"`) : ""}</div>`;
+}
+function gpuHasLease(target, l) {
+  const [h, i] = target.split("/");
+  if (l.host !== h) return false;
+  if (l.kind === "local") return (l.gpus || []).includes(+i);
+  const hh = hostOf(h), g = hh && hh.slurm && hh.slurm.gpus.find(x => x.index === +i);
+  return !!(g && g.job && g.job === l.jobid);
+}
+function recips(scope, target) {   // same rule as the server: used to show "will notify N agents" on buttons
+  const m = new Map(), add = (holder, session) => {   // count each agent once (one without a session merges into one with it)
+    if (!session) { if (![...m.values()].includes(holder)) m.set("h:" + holder, holder); return; }
+    m.delete("h:" + holder); m.set("s:" + session, holder);
+  };
+  for (const l of S.leases) if (scope === "global" || (scope === "host" && l.host === target) || (scope === "project" && l.project === target) ||
+    (scope === "lease" && l.id === target) || (scope === "gpu" && gpuHasLease(target, l))) add(l.holder, l.session);
+  if (scope === "global") for (const a of S.agents || []) if (a.active) add(a.holder, a.session);
+  if (["global", "host", "project"].includes(scope)) for (const w of S.waiters)
+    if (scope === "global" || (scope === "host" && (!w.host_pref || !w.host_pref.length || w.host_pref.includes(target))) || (scope === "project" && w.project === target)) add(w.holder, w.session);
+  if (scope === "agent") { const a = (S.agents || []).find(x => x.key === target); m.set(target, a ? a.holder : target); }
+  return [...m.values()];
+}
+
+/* ---------------- Rendering ---------------- */
+function render() {
+  const r = $("#role");
+  r.classList.toggle("hide", isOwner());
+  r.textContent = S.role === "agent" ? tr("Agent view (read-only)", "Agent 视图（只读）") : "";
+  $("#btnCast").classList.toggle("hide", !isOwner());
+  $("#btnNew").classList.toggle("hide", !isOwner());
+  $("#btnAdd").classList.toggle("hide", !isOwner());
+  if (isOwner() && !S.hosts.length) loadJoin();
+  renderAlerts(); renderGNotes(); renderOwners(); renderKpis(); renderHosts(); renderTimeline(); renderLeases();
+  renderComms(); renderAgents(); renderEvents(); renderRecent();
+  setHTML($("#foot"), `gpool ${esc(S.version || "")} · <span class="num">${esc(location.host)}</span> · ${tr("For agents:", "Agent 用法：")} <code>gpool guide</code>`);
+}
+function renderAlerts() {
+  setHTML($("#alerts"), S.alerts.map(a => `<div class="alert">${IC.crit}<div class="sp"><b>${esc(a.msg)}</b>
+    <div class="small muted">${esc(a.by)} · ${ago(a.ts)}${a.auto ? tr(" · clears itself when it recovers", " · 恢复后自动消失") : ""}</div></div>
+    ${isOwner() ? `<button class="btn sm" data-act="resolve" data-id="${esc(a.id)}">${tr("Resolved", "已处理")}</button>` : ""}</div>`).join(""));
+}
+function renderGNotes() {
+  const ns = (S.notes || []).filter(n => n.scope === "global" || n.scope === "project");
+  setHTML($("#gnotes"), ns.length ? `<div class="nbar">${IC.note}<div class="sp"><div class="small muted">${tr("Notes for all agents: they see these whenever they claim or check resources", "给所有 Agent 的备注：申请、查看资源时都会看到")}</div>
+    <div class="notes" style="margin-top:6px">${ns.map(n => noteRow(n, {label: true})).join("")}</div></div></div>` : "");
+}
+
+/* Lendable desktops: hosts with an `owner` block (zero, one or many) */
+function ownerView(h) {
+  const s = h.owner_state || {};
+  const leases = S.leases.filter(l => l.host === h.id);
+  if (!h.online) return {cls: "crit", label: tr("Offline", "离线"), why: tr("The computer is off or asleep, or its node isn't running. Tasks on it end automatically after 5 minutes; other machines are not affected.", "电脑关机、睡眠或节点没在运行。上面的任务 5 分钟后自动结束，其他机器不受影响。")};
+  if (leases.some(l => l.status === "preempting")) return {cls: "serious", label: tr("Taking it back", "正在收回"), why: s.reason};
+  if (s.accept) return {cls: "good", label: leases.length ? tr(`Lent · ${leases.length} task${leases.length > 1 ? "s" : ""}`, `借出中 · ${leases.length} 个任务`) : tr("Free · open to agents", "空闲 · 可借给 Agent"), why: s.reason};
+  if (s.preempt) return {cls: "neutral", label: tr("Owner using it", "主人在用"), why: s.reason};
+  return {cls: "warn", label: tr("Not lending right now", "暂不借出"), why: s.reason};
+}
+function renderOwners() {
+  const hs = S.hosts.filter(x => x.owner);
+  setHTML($("#owners"), hs.map(h => `<section class="card">${ownerCard(h)}</section>`).join(""));
+}
+function ownerCard(h) {
+  const o = h.owner, s = h.owner_state || {}, w = h.windows, v = ownerView(h), own = isOwner(), hid = esc(h.id);
+  const leases = S.leases.filter(l => l.host === h.id);
+  const gname = ((h.gpus && h.gpus[0] && h.gpus[0].name) || h.gpu_name || "GPU").replace(/NVIDIA |GeForce /g, "");
+  const autoTxt = o.lend_when === "idle" ? tr(`Lend after ${o.idle_minutes} min away from the computer`, `离开电脑 ${o.idle_minutes} 分钟后借出`) : tr("Lend unless the owner is using the GPU", "主人不用 GPU 就借出");
+  const segTxt = m => m === "owner" ? tr("Take it back now", "立刻收回") : m === "auto" ? autoTxt
+    : tr("Always lend", "一直借出") + (o.preempt_on_game ? tr(", still taken back while the owner uses the GPU", "，主人用 GPU 时仍收回") : "");
+  const seg = ["owner", "auto", "lent"].map(m => `<button data-act="mode" data-host="${hid}" data-mode="${m}" class="${o.mode === m ? "sel" : ""}"${own ? "" : " disabled"}>
+      <b>${MODE(m)}</b><small>${segTxt(m)}</small></button>`).join("");
+  const until = o.until ? `<div class="until">${IC.clock}<span>${tr(`Switches to “${MODE(o.then)}” at ${clock(o.until)}`, `${clock(o.until)} 后切到「${MODE(o.then)}」`)}</span>
+      ${own ? `<button class="btn ghost sm" data-act="mode" data-host="${hid}" data-mode="${o.mode}" data-clear="1">${tr("Cancel timer", "取消定时")}</button>` : ""}</div>` : "";
+  const fs = S.free_since && S.free_since[h.id], freeNow = s.accept && !leases.length && h.online;
+  const quick = own ? `<div class="quick">
+      <button class="btn sm" data-act="mode" data-host="${hid}" data-mode="owner" data-until="1h">${tr("I need it 1 h", "我用 1 小时")}</button>
+      <button class="btn sm" data-act="mode" data-host="${hid}" data-mode="owner" data-until="3h">${tr("I need it 3 h", "我用 3 小时")}</button>
+      <button class="btn sm" data-act="mode" data-host="${hid}" data-mode="lent" data-until="2h">${tr("Lend 2 h", "借出 2 小时")}</button>
+      <button class="btn sm" data-act="mode" data-host="${hid}" data-mode="lent" data-until="08:00">${tr("Lend until 08:00", "借出到明早 8 点")}</button>
+      ${freeNow ? `<button class="btn sm" data-act="advertise" data-host="${hid}" data-tip="${esc(tr("Message the agents that worked recently: this GPU is free if they have a suitable task", "发消息给最近在工作的 Agent：这张卡空着，有合适的任务可以来用"))}">${IC.cast}${tr("Tell agents it's free", "告诉 Agent 它空着")}</button>` : ""}
+      ${freeNow && fs ? `<span class="small muted">${tr("free for ", "已空闲 ")}${dur(now() - fs)}</span>` : ""}</div>` : "";
+  let sig = "";
+  if (w) {
+    const vram = (w.procs || []).filter(p => !/^(vmwp|vmmem)/i.test(p.name)).reduce((a, p) => a + (p.vram_mb || 0), 0);
+    const g = s.game, whyTxt = {name: tr("on your list", "在你的名单里"), util: tr("high 3D load", "3D 占用高"), fullscreen: tr("fullscreen", "全屏"), steam: tr("Steam game", "Steam 游戏")};
+    sig = `<dl class="sig">
+      <dt>${tr("Verdict", "判定")}</dt><dd>${g ? `<b>${esc(g.name)}</b>${tr(` (${whyTxt[g.why] || ""}, 3D ${Math.round(g.util)}%)`, `（${whyTxt[g.why] || ""}，3D ${Math.round(g.util)}%）`)}` : tr("Owner isn't using the GPU", "没发现主人在用 GPU")}</dd>
+      <dt>${tr("Foreground", "前台")}</dt><dd>${esc(w.fg || "—")}${w.fs ? tr(" · fullscreen", " · 全屏") : ""}</dd>
+      <dt>${tr("Input", "键鼠")}</dt><dd>${w.idle_s < 60 ? tr("active just now", "刚刚有操作") : tr(`idle for ${dur(w.idle_s)}`, dur(w.idle_s) + "没动")}</dd>
+      <dt>Steam</dt><dd>${w.steam_app ? tr("game running (AppID ", "游戏运行中（AppID ") + esc(w.steam_app) + tr(")", "）") : tr("no game running", "没有游戏在运行")}</dd>
+      <dt>${tr("VRAM", "显存")}</dt><dd>${tr(`Windows apps use ${(vram / 1024).toFixed(1)} GB · ${esc(o.vram_reserve_gb)} GB kept back when lent`, `Windows 程序占 ${(vram / 1024).toFixed(1)} GB · 借出时预留 ${esc(o.vram_reserve_gb)} GB`)}</dd>
+      <dt>${tr("Sampled", "采样")}</dt><dd>${w.age == null ? "—" : w.age < 30 ? tr(Math.round(w.age) + "s ago", Math.round(w.age) + " 秒前") : st("warn", tr(`${dur(w.age)} ago (the sampler may be stuck)`, dur(w.age) + "前（采样器可能卡住）"))}</dd></dl>`;
+  } else if (h.online && own) sig = `<div class="muted small">${tr("Can't read the Windows state (the sampler isn't running). Auto mode pauses lending until it is back.", "读不到 Windows 状态（采样器没在运行）。自动模式下会暂停借出。")}</div>`;
+  const tasks = leases.length ? `<div class="o-tasks">${leases.map(l => `<div class="o-task clk" data-open="lease/${esc(l.id)}"><span class="sw ${proj(l.project)}"></span>
+      <span class="t"><b>${esc(l.project)}</b> · ${esc(l.holder)} <span class="muted">${esc(l.purpose || "")}</span></span>
+      <span class="muted small" style="margin-left:auto;white-space:nowrap">${l.status === "preempting" ? tr("taking back", "收回中") : tr("running ", "已跑 ") + dur(now() - l.created)}</span></div>`).join("")}</div>` : "";
+  return `<div class="owner"><div>
+      <div class="o-title"><span class="clk" data-open="gpu/${hid}/0" data-tip="${esc(tr("Details for this GPU", "看这张卡的详细数据"))}">${esc(hostTitle(h))}${h.label ? "" : " · " + esc(gname)} · ${tr("lendable desktop", "可借出的台式机")} ›</span></div>
+      <div class="o-state ${v.cls}">${IC[v.cls]}<span>${esc(v.label)}</span></div>
+      <div class="o-why">${esc(v.why || "")}</div>
+      <div class="seg" role="group" aria-label="${esc(tr("Lending mode", "借出模式"))}">${seg}</div>${until}${quick}${tasks}
+    </div><div>${sig}${own ? appsTable(h) : ""}</div></div>`;
+}
+const appsOpen = {};
+document.addEventListener("toggle", e => { if (e.target.dataset && e.target.dataset.apps) appsOpen[e.target.dataset.apps] = e.target.open; }, true);
+function appsTable(h) {
+  const o = h.owner, apps = h.seen_apps || [], hid = esc(h.id);
+  const lc = a => (a || []).map(x => x.toLowerCase().replace(/\.exe$/, ""));
+  const names = lc(o.game_names), ign = lc(o.ignore_names);
+  const sum = tr("Windows apps that used the GPU recently", "最近用过 GPU 的 Windows 程序");
+  if (!apps.length) return `<details class="apps"><summary>${sum}</summary><div class="empty">${tr("None seen in the last 24 hours.", "最近 24 小时还没看到。")}</div></details>`;
+  const btn = (k, to, label, ghost) => `<button class="btn${ghost ? " ghost" : ""} sm" data-act="app" data-host="${hid}" data-k="${esc(k)}" data-to="${to}">${label}</button>`;
+  const rows = apps.map(a => {
+    let tag, acts;
+    if (names.includes(a.key)) { tag = `<span class="tag on">${tr("counts as owner use", "算主人在用")}</span>`; acts = btn(a.key, "default", tr("Reset", "恢复默认"), true); }
+    else if (ign.includes(a.key)) { tag = `<span class="tag">${tr("ignored", "忽略")}</span>`; acts = btn(a.key, "default", tr("Reset", "恢复默认"), true); }
+    else {
+      tag = `<span class="tag">${a.max_util >= o.game_util ? tr("counts when 3D is high", "3D 高时算主人在用") : tr("no effect", "不影响")}</span>`;
+      acts = btn(a.key, "game", tr("Counts as mine", "算我在用")) + " " + btn(a.key, "ignore", tr("Ignore", "忽略"), true);
+    }
+    return `<tr><td>${esc(a.name)}</td><td class="num">${Math.round(a.max_util)}%</td><td class="muted">${ago(a.last)}</td><td>${tag}</td><td>${acts}</td></tr>`;
+  }).join("");
+  return `<details class="apps" ${appsOpen[h.id] ? "open" : ""} data-apps="${hid}"><summary>${sum} (${apps.length})</summary>
+    <table class="apps-t"><tr><th>${tr("App", "程序")}</th><th>${tr("3D peak", "3D 峰值")}</th><th>${tr("Last", "最近")}</th><th>${tr("Verdict", "判定")}</th><th></th></tr>${rows}</table></details>`;
+}
+
+/* KPI */
+function spark(vals, w, h, tip) {
+  if (!vals.length) return `<svg class="spk" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"></svg>`;
+  const n = vals.length, x = i => n === 1 ? w : i / (n - 1) * w, y = v => h - 1 - (Math.min(100, v) / 100) * (h - 3);
+  const pts = vals.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  return `<svg class="spk" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"${tip ? ` data-tip="${esc(tip)}"` : ""}>
+    <line class="bl" x1="0" x2="${w}" y1="${h - .5}" y2="${h - .5}"/>
+    <polygon class="ar" points="0,${h} ${pts} ${w},${h}"/><polyline class="ln" points="${pts}" vector-effect="non-scaling-stroke"/></svg>`;
+}
+function poolSeries() {
+  if (!H) return [];
+  const m = new Map();
+  for (const g of H.gpus) for (const p of g.points) { const a = m.get(p[0]) || [0, 0]; a[0] += p[1]; a[1]++; m.set(p[0], a); }
+  return [...m.keys()].sort((a, b) => a - b).map(k => m.get(k)[0] / m.get(k)[1]);
+}
+function renderKpis() {
+  if (!S) return;
+  let tot = 0, free = 0;
+  const parts = [];
+  for (const h of S.hosts) {
+    if (h.kind === "local") {
+      const g = h.gpus || [];
+      const f = h.online ? g.filter(x => x.state === "free" && (!h.owner_state || h.owner_state.accept)).length : 0;
+      tot += h.online ? g.length : (h.owner ? 1 : 0); free += f;
+      parts.push(`${alias(h)} ${f}`);
+    } else {
+      const s = h.slurm; tot += h.gpus_total || 4;
+      const f = s ? s.idle : 0; free += f; parts.push(`${h.id} ${f}`);
+    }
+  }
+  const idleWarn = S.leases.filter(l => l.idle_warn).length;
+  const ps = poolSeries(), last = ps.slice(-Math.max(1, Math.round(3600 / ((H && H.step) || 60))));
+  const avg = last.length ? last.reduce((a, b) => a + b, 0) / last.length : null;
+  const t = now(); let nx = null;
+  for (const l of S.leases) if (l.eta_ts && l.eta_ts > t && (!nx || l.eta_ts < nx.ts)) nx = {ts: l.eta_ts, who: `${l.project} · ${l.host}`};
+  for (const h of S.hosts) if (h.slurm) for (const g of h.slurm.gpus || []) if (g.end_ts && g.end_ts > t && (!nx || g.end_ts < nx.ts)) nx = {ts: g.end_ts, who: tr(`${h.id} job ${g.job} (by time limit)`, `${h.id} 作业 ${g.job}（按时限）`)};
+  const act = (S.agents || []).filter(a => a.active).length;
+  setHTML($("#kpis"), `
+    <div class="card kpi"><div class="l">${tr("GPUs free now", "现在空闲的 GPU")}</div><div class="v">${free}<small>/ ${tot}</small></div><div class="d">${esc(parts.join(" · ") || "—")}</div></div>
+    <div class="card kpi"><div class="l">${tr("Tasks running", "进行中的任务")}</div><div class="v">${S.leases.length}<small>${tr("", "个")}</small></div>
+      <div class="d">${tr("queued ", "排队 ")}${S.waiters.length}${isOwner() ? tr(` · active agents ${act}`, ` · 活跃 Agent ${act}`) : ""}${idleWarn ? ` · ${st("warn", tr(`${idleWarn} idle`, idleWarn + " 个占着不用"))}` : ""}</div></div>
+    <div class="card kpi"><div class="l">${tr("Avg utilization · last hour", "平均利用率 · 近 1 小时")}</div><div class="v">${avg == null ? "—" : Math.round(avg)}<small>%</small></div>
+      ${spark(ps, 200, 28, tr(`Average utilization of all GPUs · last ${range} h`, `全部 GPU 平均利用率 · 过去 ${range} 小时`))}</div>
+    <div class="card kpi"><div class="l">${tr("Next GPU frees up", "下一张卡空出")}</div><div class="v" style="font-size:${free ? 28 : 23}px">${free ? tr("Now", "现在就有") : nx ? clock(nx.ts) : tr("Unknown", "未知")}</div>
+      <div class="d">${free ? tr("gpool run / sbatch can start right away", "可以直接 gpool run / sbatch") : nx ? esc(nx.who) : S.hosts.length ? tr("No task reported an expected end", "任务都没报预计结束时间") : tr("No machines yet", "还没有机器")}</div></div>`);
+}
+
+/* Machines */
+function hist(key, hours) {
+  if (!H) return [];
+  const g = H.gpus.find(x => x.key === key);
+  if (!g) return [];
+  const cut = now() - hours * 3600;
+  return g.points.filter(p => p[0] >= cut).map(p => p[1]);
+}
+function gpuExtra(g) {
+  const out = [];
+  if (g.temp != null) out.push(g.temp >= 83 ? st("warn", Math.round(g.temp) + "°C", tr("Running hot", "温度偏高")) : `<span>${Math.round(g.temp)}°C</span>`);
+  if (g.power != null) out.push(`<span>${Math.round(g.power)}${g.power_limit ? " / " + Math.round(g.power_limit) : ""} W</span>`);
+  if (g.fan) out.push(`<span>${tr("fan", "风扇")} ${g.fan}%</span>`);
+  if (g.clock_sm) out.push(`<span>${g.clock_sm} MHz</span>`);
+  return out.length ? `<div class="g-x">${out.join("")}</div>` : "";
+}
+function gpuTile(h, g, extra) {
+  const key = `${h.id}/${g.index}`;
+  const memPct = g.mem_total ? g.mem_used / g.mem_total * 100 : 0;
+  const sp = hist(key, 2);
+  const tip = sp.length ? tr(`Utilization over the last 2 h: avg ${Math.round(sp.reduce((a, b) => a + b, 0) / sp.length)}%, peak ${Math.max(...sp)}%`,
+    `近 2 小时利用率：平均 ${Math.round(sp.reduce((a, b) => a + b, 0) / sp.length)}%，峰值 ${Math.max(...sp)}%`) : "";
+  const ns = notesOf("gpu", key);
+  const mem = g.mem_total ? `${gb(g.mem_used)}/${(g.mem_total / 1024).toFixed(0)} GB` : "— GB";
+  return `<div class="gpu${h.online ? "" : " off"}" data-open="gpu/${esc(key)}">
+    <div class="g-h"><b>GPU ${g.index}</b><span class="muted">${esc((g.name || "").replace(/NVIDIA |GeForce /g, ""))}</span>${extra.status}
+      ${isOwner() ? ib("note", tr("Note / message for this GPU", "给这张卡加备注 / 发消息"), `data-act="compose" data-scope="gpu" data-target="${esc(key)}" data-label="${esc(h.id + " GPU" + g.index)}"`) : ""}</div>
+    <div class="meter"><span>${tr("Util", "利用率")}</span><div class="bar"><i style="width:${Math.min(100, g.util || 0)}%"></i></div><b>${g.util ?? 0}%</b></div>
+    <div class="meter"><span>${tr("VRAM", "显存")}</span><div class="bar"><i style="width:${memPct.toFixed(1)}%"></i></div><b>${mem}</b></div>
+    ${gpuExtra(g)}
+    ${spark(sp, 240, 24, tip)}
+    ${extra.who}
+    ${ns.map(n => `<div class="gnote">${IC.note}<span>${esc(n.text)}</span></div>`).join("")}</div>`;
+}
+function leaseWho(l, t) {
+  const eta = l.eta_ts ? (l.eta_ts > t ? tr(`${dur(l.eta_ts - t)} left`, `剩 ${dur(l.eta_ts - t)}`) : tr("past its ETA", "已超预计")) : tr(`running ${dur(t - l.created)}`, `已跑 ${dur(t - l.created)}`);
+  const tip = `${l.project} · ${l.holder}\n${l.purpose || tr("(no purpose given)", "（没写用途）")}${l.progress ? tr("\nProgress: ", "\n进度：") + l.progress : ""}\n${tr("Started ", "开始 ")}${clock(l.created)}${l.eta_ts ? tr(" · expected to end ", " · 预计 ") + clock(l.eta_ts) + tr("", " 结束") : ""}`;
+  return `<div class="who" data-tip="${esc(tip)}"><span class="sw ${proj(l.project)}"></span><span class="t"><b>${esc(l.project)}</b> · ${esc(l.purpose || l.holder)}</span>
+    ${l.idle_warn ? st("warn", tr("idle", "占着不用")) : `<span class="r">${eta}</span>`}</div>`;
+}
+function noHostsHTML() {
+  if (isOwner()) return `<section class="card nohosts"><h3>${tr("No machines yet", "还没有机器")}</h3>
+    <p>${tr("Run one of these on each machine you want in the pool. A GPU box runs a node; Slurm clusters and laptops only need the client.", "在想加入资源池的每台机器上运行下面的命令。有 GPU 的机器跑节点；Slurm 集群和笔记本只需要客户端。")}</p>
+    ${joinHTML()}</section>`;
+  return `<section class="card nohosts"><h3>${tr("No machines yet", "还没有机器")}</h3>
+    <p>${tr("The pool has no machines. Ask the pool owner to add some (dashboard → Add machine, or ", "资源池里还没有机器。请主人添加（面板 → 添加机器，或在服务器上运行 ")}<code>gpool join</code>${tr(" on the server).", "）。")}</p></section>`;
+}
+function renderHosts() {
+  if (!S) return;
+  if (!S.hosts.length) { setHTML($("#hosts"), noHostsHTML()); return; }
+  const t = now(), lease = id => S.leases.find(l => l.id === id), own = isOwner();
+  const html = S.hosts.map(h => {
+    let hs, chips = [], tiles = "", freeN = 0;
+    if (h.kind === "local") {
+      hs = h.online ? st("good", tr("online", "在线")) : st("crit", tr("offline", "离线"));
+      if (h.preemptible) chips.push(tr("the owner can take it back any time", "主人随时收回"));
+      if (h.max_lease_hours) chips.push(tr(`max ${h.max_lease_hours} h per lease`, `单次最长 ${h.max_lease_hours} 小时`));
+      if (h.gpus_allowed) chips.push(tr(`only GPU ${h.gpus_allowed.join(",")} shared`, `只开放 GPU ${h.gpus_allowed.join(",")}`));
+      if (h.idle_notify_minutes) chips.push(tr(`tells agents after ${h.idle_notify_minutes} min free`, `空 ${h.idle_notify_minutes} 分钟自动告诉 Agent`));
+      const os = h.owner_state;
+      const gl = h.gpus || (h.owner ? [{index: 0, name: h.gpu_name || "GPU", util: 0, mem_used: 0, mem_total: 0, state: "offline"}] : []);
+      tiles = gl.map(g => {
+        let status, who = `<div class="who idle">—</div>`;
+        if (!h.online) status = st("crit", tr("offline", "离线"));
+        else if (g.state === "leased") {
+          const ls = (g.holders || []).map(lease).filter(Boolean);
+          status = ls.some(l => l.status === "preempting") ? st("serious", tr("taking back", "收回中")) : st("info", tr("leased", "租用中"));
+          who = ls.map(l => leaseWho(l, t)).join("");
+        } else if (g.state === "unmanaged") {
+          const um = g.unmanaged || [], u = um[0] || {};
+          status = st("warn", tr("unregistered use", "未登记占用"), tr("A process not started through gpool is using this GPU; it won't be given to anyone else", "没通过 gpool 启动的进程占着这张卡，不会分配给别人"));
+          who = `<div class="who" data-tip="${esc(um.map(p => `[${KIND(p.kind) || "?"}] pid ${p.pid ?? "?"} · ${p.cmd}`).join("\n"))}"><span class="sw cu"></span>
+            <span class="t">${esc(KIND(u.kind) || tr("unknown", "未知"))} · ${esc((u.cmd || "?").split(" ").slice(0, 3).join(" "))}</span>${um.length > 1 ? `<span class="r">+${um.length - 1}</span>` : ""}</div>`;
+        } else if (g.state === "owner") { status = st("neutral", tr("owner using", "主人在用")); who = `<div class="who"><span class="sw co"></span><span class="t">${esc(g.owner_by)}</span></div>`; }
+        else if (g.state === "reserved") status = st("neutral", tr("not shared", "不开放"));
+        else if (os && !os.accept) status = st("warn", tr("not lending", "暂不借出"), os.reason);
+        else {
+          status = st("good", tr("free", "空闲")); freeN++;
+          const fs = S.free_since && S.free_since[h.id];
+          who = `<div class="who idle">${tr("free VRAM ", "可用显存 ")}${gb(g.free_mb)} GB${fs && t - fs > 600 ? tr(" · free for ", " · 已空 ") + dur(t - fs) : ""}</div>`;
+        }
+        return gpuTile(h, g, {status, who});
+      }).join("");
+    } else {
+      const s = h.slurm;
+      hs = !s ? st("crit", tr("unreachable", "连不上"), h.slurm_error || "") : s.down ? st("crit", tr("node ", "节点 ") + s.node_state) : st("good", tr(`Slurm · ${s.idle} free`, `Slurm · ${s.idle} 张空闲`));
+      if (h.max_gpus != null) chips.push(tr(`at most ${h.max_gpus} at once${s ? ` (${s.my_gpus} in use)` : ""}`, `最多同时 ${h.max_gpus} 张${s ? `（已用 ${s.my_gpus}）` : ""}`));
+      if (h.yield_to && h.yield_to.length) chips.push(tr(`yields when ${list(h.yield_to)} queue`, `${list(h.yield_to)} 排队时让路`));
+      if (h.max_hours) chips.push(tr(`max ${h.max_hours} h per job`, `单作业最长 ${h.max_hours} 小时`));
+      if (s) {
+        const pend = Object.entries(s.users || {}).filter(([, v]) => v.pending).map(([u, v]) => tr(`${u} queued ${v.pending}`, `${u} 排队 ${v.pending} 张`));
+        if (pend.length) chips.push(pend.join(tr(", ", "，")));
+      }
+      const me = S.slurm_user;
+      tiles = (s ? s.gpus : []).map(g => {
+        let status, who = `<div class="who idle">—</div>`;
+        const j = (s.jobs || []).find(x => x.id === g.job);
+        if (s.down) status = st("crit", tr("unavailable", "不可用"));
+        else if (g.job && g.user === me) {
+          const l = S.leases.find(x => x.jobid === g.job && x.host === h.id);
+          status = l ? st("info", tr("leased", "租用中")) : st("warn", tr("unregistered", "未登记"), tr(`${me || "Your"}'s job, but not submitted with gpool sbatch`, `${me || "你"} 的作业，但没通过 gpool sbatch 提交`));
+          who = l ? leaseWho(l, t) : `<div class="who" data-tip="${esc(tr(`Job ${g.job}${j ? " · " + j.name : ""}\nNot submitted through gpool, so it isn't a pool lease${g.end_ts ? "\nEnds by " + clock(g.end_ts) + " at the latest (time limit)" : ""}`,
+            `作业 ${g.job}${j ? " · " + j.name : ""}\n没通过 gpool 提交，不计入资源池的租约${g.end_ts ? "\n按时限最晚 " + clock(g.end_ts) + " 结束" : ""}`))}"><span class="sw cu"></span><span class="t">${esc(j ? j.name : "job " + g.job)}</span><span class="r">${g.end_ts ? tr("by ", "最晚 ") + clock(g.end_ts) : ""}</span></div>`;
+          if (g.idle_warn) who = who.replace(/<span class="r">[^<]*<\/span>/, st("warn", tr("idle", "占着不用")));
+        } else if (g.job) {
+          status = st("neutral", tr(`${g.user} using`, `${g.user} 在用`));
+          who = `<div class="who" data-tip="${esc(tr(`${g.user}'s job ${g.job}${j ? " · " + j.name : ""}${g.end_ts ? "\nEnds by " + clock(g.end_ts) + " at the latest (time limit)" : ""}`,
+            `${g.user} 的作业 ${g.job}${j ? " · " + j.name : ""}${g.end_ts ? "\n按时限最晚 " + clock(g.end_ts) + " 结束" : ""}`))}"><span class="sw cx"></span><span class="t">${esc(g.user)} · ${esc(j ? j.name : "job " + g.job)}</span><span class="r">${g.end_ts ? tr("by ", "最晚 ") + clock(g.end_ts) : ""}</span></div>`;
+        } else status = st("good", tr("free", "空闲"));
+        return gpuTile({...h, online: !!s}, {...g, name: h.gpu_name || "GPU"}, {status, who});
+      }).join("") || `<div class="empty">${esc(h.slurm_error || tr("No Slurm status yet", "还没拿到 Slurm 状态"))}</div>`;
+    }
+    if (!h.enabled) chips.unshift(tr("disabled", "已停用"));
+    const ns = notesOf("host", h.id);
+    const acts = own ? ib("note", tr("Note / message for this machine", "给这台机器加备注 / 发消息"), `data-act="compose" data-scope="host" data-target="${esc(h.id)}" data-label="${esc(h.id)}"`) +
+      (freeN ? ib("cast", tr("Tell agents that worked recently: this machine has free GPUs", "告诉最近在工作的 Agent：这台机器有空卡"), `data-act="advertise" data-host="${esc(h.id)}"`) : "") : "";
+    return `<article class="card"><div class="host-h"><h3 class="clk" data-open="host/${esc(h.id)}" data-tip="${esc(tr("CPU, memory, disk and per-GPU charts for this machine", "看这台机器的 CPU、内存、磁盘和各卡曲线"))}">${esc(h.id)}</h3><span class="muted small">${esc(shortLabel(h))}</span><span class="sp"></span>${hs}${acts}</div>
+      ${chips.length ? `<div class="host-p">${chips.map(c => `<span class="chip">${esc(c)}</span>`).join("")}</div>` : ""}
+      ${ns.length ? `<div class="notes">${ns.map(n => noteRow(n)).join("")}</div>` : ""}
+      <div class="gpus">${tiles}</div></article>`;
+  }).join("");
+  setHTML($("#hosts"), html);
+}
+
+/* Timeline: one row per GPU; solid = actual use, translucent = expected (lease ETA / Slurm time limit) */
+function parseLab(lab) {
+  if (!lab) return null;
+  const f = lab.split("|"), me = S.slurm_user;
+  if (f[0] === "L") return {cls: proj(f[1]), name: f[1], txt: `${f[1]} · ${f[2]}${f[3] ? "\n" + f[3] : ""}`, key: "p:" + f[1]};
+  if (f[0] === "S") return f[2] === me ? {cls: proj(f[1]), name: f[1], txt: tr(`${f[1]} · Slurm job ${f[4]} (${f[3]})`, `${f[1]} · Slurm 作业 ${f[4]}（${f[3]}）`), key: "p:" + f[1]}
+                                       : {cls: "cx", name: tr("Other users", "其他用户"), txt: tr(`${f[2]}'s job ${f[4]} (${f[3]})`, `${f[2]} 的作业 ${f[4]}（${f[3]}）`), key: "other"};
+  if (f[0] === "U") return {cls: "cu", name: tr("Unregistered process", "未登记进程"), txt: tr("Unregistered process", "未登记进程") + ` [${KIND(f[1]) || f[1]}]\n${f.slice(2).join("|")}`, key: "unm"};
+  if (f[0] === "O") return {cls: "co", name: tr("Owner using", "主人在用"), txt: tr("Owner using: ", "主人在用：") + f[1], key: "owner"};
+  return null;
+}
+function renderTimeline() {
+  const box = $("#tl");
+  if (!S || !H) return;
+  if (!S.hosts.length && !H.gpus.length) { setHTML(box, `<div class="empty">${tr("Nothing to show until a machine joins.", "有机器加入后这里才会有内容。")}</div>`); setHTML($("#tl-legend"), ""); return; }
+  const W = Math.max(320, box.clientWidth), LW = W < 560 ? 64 : 104, RH = 21, BH = 14;
+  const t = now(), fut = Math.min(6, range / 2) * 3600, t0 = t - range * 3600, t1 = t + fut;
+  const X = ts => LW + (Math.max(t0, Math.min(t1, ts)) - t0) / (t1 - t0) * (W - LW - 4);
+  const rows = [];
+  for (const h of S.hosts) {
+    const idxs = h.kind === "local" ? (h.gpus || []).map(g => g.index) : (h.slurm ? h.slurm.gpus.map(g => g.index) : []);
+    const fromHist = H.gpus.filter(g => g.host === h.id).map(g => g.index);
+    for (const i of [...new Set([...idxs, ...fromHist])].sort((a, b) => a - b)) rows.push({h, i, key: `${h.id}/${i}`});
+  }
+  const top = 22, Hh = top + rows.length * RH + 4, used = new Map();
+  let bars = "", seps = "";
+  rows.forEach((r, ri) => {
+    const y = top + ri * RH + (RH - BH) / 2;
+    if (ri && rows[ri - 1].h.id !== r.h.id) seps += `<line class="hostsep" x1="0" x2="${W}" y1="${top + ri * RH}" y2="${top + ri * RH}"/>`;
+    const g = H.gpus.find(x => x.key === r.key);
+    if (g) {
+      let cur = null;
+      const flush = () => {
+        if (!cur) return;
+        const lab = parseLab(H.labels[cur.l]);
+        if (lab) {
+          used.set(lab.key, lab);
+          const x1 = X(cur.s), x2 = X(cur.e);
+          if (x2 - x1 >= 1) {
+            const tip = `<b>${r.key.replace("/", " · GPU ")}</b>\n${lab.txt}\n${clock(cur.s)} – ${clock(cur.e)} (${dur(cur.e - cur.s)})\n${tr("avg utilization ", "平均利用率 ")}${Math.round(cur.u / cur.n)}%`;
+            bars += `<rect class="${lab.cls}" x="${x1.toFixed(1)}" y="${y}" width="${Math.max(1, x2 - x1 - 1).toFixed(1)}" height="${BH}" rx="3" data-tip="${esc(tip)}" data-open="gpu/${esc(r.key)}"/>`;
+          }
+        }
+        cur = null;
+      };
+      for (const p of g.points) {
+        if (cur && p[3] === cur.l && p[0] - cur.e <= H.step * 3) { cur.e = p[0] + H.step; cur.u += p[1]; cur.n++; }
+        else { flush(); cur = {l: p[3], s: p[0], e: p[0] + H.step, u: p[1], n: 1}; }
+      }
+      flush();
+    }
+    const add = (cls, end, txt, key, name) => {
+      if (!end || end <= t) return;
+      used.set(key, {cls, name, key});
+      const x1 = X(t), x2 = X(end), more = end > t1;
+      bars += `<rect class="fut ${cls}" x="${x1.toFixed(1)}" y="${y}" width="${Math.max(2, x2 - x1 - (more ? 0 : 1)).toFixed(1)}" height="${BH}" rx="3"
+        data-tip="${esc(`<b>${r.key.replace("/", " · GPU ")}</b>\n${txt}\n${tr(`expected to end ${clock(end)} (${dur(end - t)} from now)`, `预计 ${clock(end)} 结束（还有 ${dur(end - t)}）`)}`)}" data-open="gpu/${esc(r.key)}"/>`;
+      if (more) bars += `<text x="${W - 4}" y="${y + BH - 3}" text-anchor="end" style="font-size:10px">›</text>`;
+    };
+    if (r.h.kind === "local") {
+      for (const l of S.leases) if (l.host === r.h.id && (l.gpus || []).includes(r.i)) add(proj(l.project), l.eta_ts, `${l.project} · ${l.holder}\n${l.purpose || ""}`, "p:" + l.project, l.project);
+    } else if (r.h.slurm) {
+      const g2 = r.h.slurm.gpus.find(x => x.index === r.i);
+      if (g2 && g2.job) {
+        if (g2.user === S.slurm_user) {
+          const l = S.leases.find(x => x.jobid === g2.job && x.host === r.h.id);
+          if (l) add(proj(l.project), l.eta_ts || g2.end_ts, `${l.project} · ${tr("job ", "作业 ")}${g2.job}${l.eta_ts ? "" : tr(" (by time limit)", "（按时限）")}`, "p:" + l.project, l.project);
+          else add("cu", g2.end_ts, tr(`${g2.name || ""} job ${g2.job} (outside gpool, by time limit)`, `${g2.name || ""} 作业 ${g2.job}（没走 gpool，按时限）`), "unm", tr("Unregistered process", "未登记进程"));
+        } else add("cx", g2.end_ts, tr(`${g2.user}'s job ${g2.job} (by time limit, may end sooner)`, `${g2.user} 的作业 ${g2.job}（按时限，可能更早结束）`), "other", tr("Other users", "其他用户"));
+      }
+    }
+  });
+  const tstep = range <= 6 ? 3600 : range <= 12 ? 7200 : 14400;
+  let ax = "";
+  for (let ts = Math.ceil(t0 / tstep) * tstep; ts <= t1; ts += tstep) {
+    const x = X(ts);
+    if (Math.abs(x - X(t)) < 28) continue;
+    ax += `<line class="gl" x1="${x}" x2="${x}" y1="${top - 4}" y2="${Hh - 4}"/><text x="${x}" y="12" text-anchor="middle">${hm(ts)}</text>`;
+  }
+  const labels = rows.map((r, ri) => `<text class="rl" data-open="gpu/${esc(r.key)}" x="0" y="${top + ri * RH + RH / 2 + 4}">${esc(W < 560 ? alias(r.h) : r.h.id)} · ${r.i}</text>`).join("");
+  const nx = X(t);
+  setHTML(box, `<svg viewBox="0 0 ${W} ${Hh}" height="${Hh}" role="img" aria-label="${esc(tr("GPU usage timeline", "GPU 占用时间线"))}">
+    <defs><pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="transparent"/><rect width="2" height="5" style="fill:var(--hatch)"/></pattern></defs>
+    ${ax}${seps}${labels}${bars}
+    <line class="nowl" x1="${nx}" x2="${nx}" y1="${top - 6}" y2="${Hh - 2}"/><text x="${nx}" y="12" text-anchor="middle" style="font-weight:700;fill:var(--ink)">${tr("now", "现在")}</text></svg>`);
+  const lg = [...used.values()].sort((a, b) => (a.key.startsWith("p:") ? 0 : 1) - (b.key.startsWith("p:") ? 0 : 1) || a.name.localeCompare(b.name));
+  setHTML($("#tl-legend"), lg.map(l => `<span><i class="sw ${l.cls}"></i>${esc(l.name)}</span>`).join("") +
+    `<span><i class="sw fut" style="background:var(--ink2)"></i>${tr("expected (translucent)", "预计（半透明）")}</span><span class="faint">${tr("blank = free", "空白 = 空闲")}</span>`);
+}
+
+/* Tasks table + queue */
+const LSTATUS = s => ({active: ["good", tr("running", "运行中")], running: ["good", tr("running", "运行中")], preempting: ["serious", tr("taking back", "收回中")],
+  submitting: ["info", tr("submitting", "提交中")], queued: ["warn", tr("Slurm queued", "Slurm 排队")], ended: ["neutral", tr("ended", "已结束")]})[s] || ["neutral", s];
+const agentKey = (holder, session) => session ? "s:" + session : "h:" + holder;
+const nGpus = n => tr(`${n} GPU${n === 1 ? "" : "s"}`, `${n} 张`);
+function renderLeases() {
+  const t = now(), own = isOwner();
+  setHTML($("#lease-sum"), tr(`${S.leases.length} running · ${S.waiters.length} queued · click a row for details`, `${S.leases.length} 个进行中 · ${S.waiters.length} 个排队 · 点一行看详情`));
+  if (!S.leases.length) setHTML($("#leases"), `<div class="empty">${tr("No tasks running.", "没有进行中的任务。")}</div>`);
+  else setHTML($("#leases"), `<div class="tw"><table class="t"><thead><tr><th>${tr("Project · who", "项目 · 谁")}</th><th>${tr("Purpose / progress", "用途 / 进度")}</th><th>${tr("Where", "位置")}</th><th>${tr("Status", "状态")}</th><th>${tr("Elapsed", "已用")}</th><th>${tr("Expected end", "预计结束")}</th>${own ? "<th></th>" : ""}</tr></thead><tbody>` +
+    S.leases.map(l => {
+      const s = LSTATUS(l.status);
+      const loc = l.kind === "local" ? `${l.host} · GPU ${(l.gpus || []).join(",")}` : `${l.host} · ${nGpus(l.n)}${l.jobid ? " · job " + l.jobid : ""}`;
+      const nn = notesOf("lease", l.id).length, nm = esc(l.project + " · " + (l.purpose || l.holder));
+      const extra = [nn ? `${icn("note", 12, "var(--warn)")} ${tr(`${nn} note${nn > 1 ? "s" : ""}`, `${nn} 条备注`)}` : "", (l.metric_names || []).length ? `${icn("chart", 12)} ${list(l.metric_names.slice(0, 3).map(esc))}` : ""].filter(Boolean).join(" · ");
+      return `<tr class="clk" data-open="lease/${esc(l.id)}"><td><div class="p"><span class="sw ${proj(l.project)}"></span><b>${esc(l.project)}</b></div><div class="small muted">${esc(l.holder)}</div></td>
+        <td class="purpose">${esc(l.purpose || "—")}${l.progress ? `<div class="pg">${esc(l.progress)}</div>` : ""}${extra ? `<div class="pg">${extra}</div>` : ""}</td>
+        <td style="white-space:nowrap">${esc(loc)}</td>
+        <td>${st(s[0], s[1])}${l.idle_warn ? `<div>${st("warn", tr(`GPU idle for ${dur(l.idle_for)}`, dur(l.idle_for) + "没用 GPU"))}</div>` : ""}</td>
+        <td class="num" style="white-space:nowrap">${dur(t - l.created)}</td>
+        <td class="num" style="white-space:nowrap">${l.eta_ts ? clock(l.eta_ts) : `<span class="faint">${tr("not reported", "没报")}</span>`}</td>
+        ${own ? `<td class="acts">${ib("msg", tr("Note / message for this task's agent", "给这个任务的 Agent 留言 / 发消息"), `data-act="compose" data-scope="lease" data-target="${esc(l.id)}" data-label="${nm}"`)}${ib("stop", tr("Stop it (local task: SIGTERM, not requeued; Slurm job: scancel)", "让它停下（本地任务 SIGTERM、不自动重排；Slurm 作业 scancel）"), `data-act="stop" data-id="${esc(l.id)}" data-name="${nm}"`)}${ib("x", tr("Release the lease only (the process keeps running)", "只释放租约（不杀进程）"), `data-act="release" data-id="${esc(l.id)}" data-name="${nm}"`)}</td>` : ""}</tr>`;
+    }).join("") + "</tbody></table></div>");
+  setHTML($("#queue"), S.waiters.length ? `<div class="sub-h">${tr("Queue: served top to bottom", "排队：从上到下依次分配")}${own ? tr("; you can reorder it", "，可以调整顺序") : ""}</div>` +
+    S.waiters.map((w, i) => `<div class="qi"><b>${i + 1}</b><span class="sw ${proj(w.project)}"></span><span class="mid"><b>${esc(w.project)}</b> · ${esc(w.holder)} <span class="muted">${esc(w.desc)}${w.host_pref && w.host_pref.length ? " · " + esc(w.host_pref.join(",")) : ""} ${esc(w.purpose || "")}</span>
+      <div class="small muted">${tr("waiting ", "已等 ")}${dur(t - w.created)} · ${w.eta_s != null ? tr(`its turn in about ${dur(w.eta_s)}`, "约 " + dur(w.eta_s) + "后轮到") : tr("wait unknown", "预计未知")}</div></span>
+      ${own ? (i ? ib("top", tr("Move to top", "置顶"), `data-act="q" data-q="top" data-id="${esc(w.id)}"`) + ib("up", tr("Move up", "往前一位"), `data-act="q" data-q="up" data-id="${esc(w.id)}"`) : "") +
+        (i < S.waiters.length - 1 ? ib("down", tr("Move down", "往后一位"), `data-act="q" data-q="down" data-id="${esc(w.id)}"`) : "") +
+        ib("msg", tr("Message it", "给它发消息"), `data-act="compose" data-scope="agent" data-target="${esc(agentKey(w.holder, w.session))}" data-label="${esc(w.holder)}" data-msg="1"`) +
+        ib("x", tr("Remove from the queue (it will be told)", "移出队列（会通知它）"), `data-act="q" data-q="remove" data-id="${esc(w.id)}" data-name="${esc(w.holder)}"`) : ""}</div>`).join("") : "");
+}
+function renderRecent() {
+  const t = now(), rc = S.recent.slice(0, 8);
+  $("#recent-card").classList.toggle("hide", !rc.length);
+  setHTML($("#recent"), `<div class="tw"><table class="t"><thead><tr><th>${tr("Project · who", "项目 · 谁")}</th><th>${tr("Purpose", "用途")}</th><th>${tr("Where", "位置")}</th><th>${tr("Ended", "结束")}</th><th>${tr("Duration", "时长")}</th><th>${tr("Reason", "原因")}</th></tr></thead><tbody>` +
+    rc.map(l => `<tr class="clk" data-open="lease/${esc(l.id)}"><td><div class="p"><span class="sw ${proj(l.project)}"></span>${esc(l.project)}</div><div class="small muted">${esc(l.holder)}</div></td>
+      <td class="purpose">${esc(l.purpose || "—")}</td><td style="white-space:nowrap">${esc(l.host)}${l.gpus ? " · GPU " + l.gpus.join(",") : ""}</td>
+      <td class="num" style="white-space:nowrap">${clock(l.ended)}</td><td class="num">${dur((l.ended || t) - l.created)}</td><td class="muted small">${esc(endReason(l.end_reason))}</td></tr>`).join("") + "</tbody></table></div>");
+}
+function endReason(r) {
+  if (!r) return "";
+  if (r.startsWith("preempted")) return tr("taken back", "被收回");
+  if (r === "released") return tr("released by hand", "手动释放");
+  if (/^exited\(0\)/.test(r)) return tr("finished", "正常结束");
+  if (/^exited/.test(r)) return tr("exit ", "退出 ") + r.slice(7, -1);
+  return r;
+}
+
+/* Notes and messages */
+const VIA = v => ({hook: tr("Claude session", "Claude 会话"), cli: tr("command line", "命令行")})[v] || v;
+function msgRow(m) {
+  const n = m.recipients.length, d = m.n_delivered;
+  const rtip = m.recipients.map(r => m.delivered[r.key] ? `✓ ${r.holder} (${VIA(m.delivered[r.key].via)}, ${clock(m.delivered[r.key].ts)})` : `… ${r.holder} (${tr("not received yet", "还没收到")})`).join("\n");
+  const stt = !n ? st("neutral", tr("no relevant agent at the time", "当时没有相关 Agent")) : d === n ? st("good", tr(`delivered ${d}/${n}`, `已送达 ${d}/${n}`), rtip)
+    : st("info", tr(`delivered ${d}/${n}`, `已送达 ${d}/${n}`), rtip + tr("\nAgents get it on their next tool call (Claude sessions within ~20 s)", "\nAgent 下一次调用工具时收到（Claude 会话约 20 秒内）"));
+  return `<div class="msg"><div class="mh">${IC.msg}<span class="lbl" style="margin:0">${esc(m.label)}</span>
+    <span>${m.by === "gpool" ? tr("gpool (automatic)", "gpool 自动") : esc(m.by)} · ${ago(m.ts)}</span><span style="flex:1"></span>${stt}</div>
+    <div class="mt">${esc(m.text)}</div>
+    ${(m.replies || []).map(r => `<div class="rp"><b>${esc(r.holder)}</b> ${tr("replied", "回复")} <span class="faint small">${ago(r.ts)}</span><div>${esc(r.text)}</div></div>`).join("")}</div>`;
+}
+function renderComms() {
+  const own = isOwner(), notes = [...(S.notes || [])].sort((a, b) => (NOTE_ORDER[a.scope] ?? 9) - (NOTE_ORDER[b.scope] ?? 9) || a.ts - b.ts);
+  const msgs = (S.messages || []).slice(0, 12);
+  const intro = own ? `<div class="small muted" style="margin-bottom:6px">${tr(`Say it where it applies: machine names, every GPU, task, queued agent and agent have ${icn("note")} / ${icn("msg")} buttons.
+    <b>Notes</b> are seen when agents claim or check resources, without interrupting running work. <b>Notify</b> pushes right away to the agents involved now (Claude sessions within ~20 s; also shown on the command line and in task logs).`,
+    `在哪儿要说就在哪儿点：机器名旁、每张卡、每个任务、每个排队者和 Agent 都有 ${icn("note")} / ${icn("msg")} 按钮。
+    <b>备注</b>：Agent 申请或查看资源时看到，不打扰正在干活的；<b>通知</b>：立刻推给现在相关的 Agent（Claude 会话约 20 秒内，命令行和任务日志里也会出现）。`)}</div>` : "";
+  setHTML($("#comms"), intro +
+    `<div class="sub-h">${tr(`Active notes (${notes.length})`, `生效中的备注（${notes.length}）`)}</div>` +
+    (notes.length ? `<div class="notes" style="margin-top:0">${notes.map(n => noteRow(n, {label: true})).join("")}</div>` : `<div class="empty">${tr("No notes.", "没有备注。")}</div>`) +
+    (own ? `<div class="sub-h">${tr("Recent messages", "最近的消息")}</div>` + (msgs.length ? msgs.map(msgRow).join("") : `<div class="empty">${tr("No messages sent yet.", "还没发过消息。")}</div>`) : ""));
+}
+function renderAgents() {
+  const own = isOwner(), ags = S.agents || [];
+  setHTML($("#ag-sum"), own ? tr(`${ags.length} seen in the last 24 h · solid dot = active in the last 30 min`, `最近 24 小时来过 ${ags.length} 个 · 实心点 = 30 分钟内活跃`) : "");
+  if (!own) { setHTML($("#agents"), `<div class="empty">${tr("Only the owner can see this.", "只有主人能看。")}</div>`); return; }
+  setHTML($("#agents"), ags.length ? ags.slice(0, 14).map(a => `<div class="ag"><span class="dot ${a.online ? "on" : a.active ? "act" : ""}"></span>
+      <span class="mid" data-tip="${esc(`${a.holder}\n${tr("project ", "项目 ")}${a.project || "—"} · ${a.kind || ""} · ${tr("from ", "来自 ")}${a.origin || "?"}\n${tr("first ", "第一次 ")}${clock(a.first)} · ${tr("last ", "最近 ")}${clock(a.last)}${a.session ? tr("\nsession ", "\n会话 ") + a.session : ""}`)}"><b>${esc(a.holder)}</b> <span class="muted">${esc(a.project || "")}${a.kind === "codex" ? " · Codex" : ""}</span></span>
+      <span class="small muted" style="white-space:nowrap">${a.leases.length ? tr(`${a.leases.length} task${a.leases.length > 1 ? "s" : ""} · `, a.leases.length + " 个任务 · ") : ""}${a.waiting ? tr("queued · ", "排队中 · ") : ""}${ago(a.last)}</span>
+      ${ib("msg", tr("Message this agent", "给这个 Agent 发消息"), `data-act="compose" data-scope="agent" data-target="${esc(a.key)}" data-label="${esc(a.holder)}" data-msg="1"`)}</div>`).join("")
+    : `<div class="empty">${tr("No agents yet. Agents appear here once they call gpool or work in Claude Code.", "还没有 Agent 来过。Agent 调用 gpool 或在 Claude Code 里工作时会出现在这里。")}</div>`);
+}
+function renderEvents() {
+  const ev = S.events.slice(0, evAll ? 80 : 10);
+  $("#evMore").textContent = evAll ? tr("Less", "收起") : tr("More", "更多");
+  setHTML($("#events"), ev.length ? ev.map(e => `<div class="ev"><time>${clock(e.ts)}</time><span>${esc(e.msg)}</span></div>`).join("") : `<div class="empty">${tr("Nothing yet", "暂无")}</div>`);
+}
+$("#evMore").onclick = () => { evAll = !evAll; renderEvents(); };
+$("#range").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  range = +b.dataset.h; localStorage.gpoolRange = range;
+  [...$("#range").children].forEach(x => x.classList.toggle("sel", x === b));
+  loadHist();
+};
+$("#range").querySelectorAll("button").forEach(b => b.classList.toggle("sel", +b.dataset.h === range));
+
+/* Last 24 hours */
+const UNREG = ["(unregistered)", "\uFF08\u672A\u767B\u8BB0\uFF09"];
+function renderStats() {
+  const s = ST;
+  if (!s || !S) return;
+  const hs = Object.entries(s.hosts || {}), lend = S.hosts.filter(h => h.owner), gh = tr("GPU·h", "卡·时");
+  const gpuH = hs.reduce((a, [, v]) => a + v.gpu_h, 0), busyH = hs.reduce((a, [, v]) => a + v.busy_h + v.owner_h, 0);
+  const occ = gpuH ? busyH / gpuH * 100 : null;
+  const rows = hs.map(([id, v]) => {
+    const tot = v.gpu_h || 1, seg = (x, cls, tip) => x > 0 ? `<i class="${cls}" style="width:${(x / tot * 100).toFixed(1)}%" data-tip="${esc(tip)}"></i>` : "";
+    return `<div class="brow"><span class="nm clk" data-open="host/${esc(id)}">${esc(id)}</span>
+      <div class="sbar" data-tip="${esc(tr(`${id}: tasks ${v.busy_h} · owner ${v.owner_h} · free ${v.idle_h} GPU·h`, `${id}：任务 ${v.busy_h} · 主人在用 ${v.owner_h} · 空着 ${v.idle_h} 卡·时`))}">${seg(v.busy_h, "ca", "")}${seg(v.owner_h, "co", "")}</div>
+      <span class="rt">${tr("util ", "利用率 ")}${v.util == null ? "—" : v.util + "%"} · ${tr("free ", "空 ")}${v.idle_h}</span></div>`;
+  }).join("");
+  const pr = [...(s.projects || []).map(([k, v]) => ({k, v, cls: UNREG.includes(k) ? "cu" : proj(k)})), ...(s.others || []).map(([k, v]) => ({k: k + tr(" (others)", "（他人）"), v, cls: "cx"}))].sort((a, b) => b.v - a.v).slice(0, 7);
+  const pmax = Math.max(1, ...pr.map(x => x.v));
+  const prows = pr.map(x => `<div class="brow"><span class="nm">${esc(x.k)}</span><div class="sbar" style="background:transparent"><i class="${x.cls}" style="width:${(x.v / pmax * 100).toFixed(1)}%;border-radius:3px"></i></div><span class="rt">${x.v} ${gh}</span></div>`).join("");
+  const short = s.data_since && s.data_since - s.since > 3600;
+  setHTML($("#stats-hint"), short ? tr(`How the pool was used · data since ${clock(s.data_since)} (${dur(now() - s.data_since)})`, `资源用得怎么样 · 数据从 ${clock(s.data_since)} 开始（${dur(now() - s.data_since)}）`) : tr("How the pool was used", "资源用得怎么样"));
+  const topIdle = hs.filter(([, v]) => v.idle_h > 0).sort((a, b) => b[1].idle_h - a[1].idle_h).slice(0, 2).map(([k, v]) => `${k} ${v.idle_h}`).join(" · ");
+  // Lendable desktops: lent (task hours) vs owner hours, summed over all of them
+  const lh = lend.map(h => s.hosts && s.hosts[h.id]).filter(Boolean);
+  const lsum = k => +lh.reduce((a, v) => a + (v[k] || 0), 0).toFixed(1);
+  const lendTile = lend.length ? `<div class="sv"${lend.length > 1 ? ` data-tip="${esc(lend.map(hostTitle).join(" · "))}"` : ""}><div class="l">${lend.length === 1 ? esc(alias(lend[0])) + tr(": lent / owner used", "：借出 / 主人在用") : tr("Lendable desktops: lent / owner used", "可借出的台式机：借出 / 主人在用")}</div>
+      <div class="v" style="font-size:18px">${lh.length ? `${lsum("busy_h")} / ${lsum("owner_h")}` : "—"}<small>${tr("h", "小时")}</small></div><div class="d">${tr("free ", "空着 ")}${lh.length ? lsum("idle_h") : "—"} ${tr("h", "小时")}</div></div>` : "";
+  setHTML($("#stats"), `<div class="sgrid">
+      <div class="sv" data-tip="${esc(tr("GPU·h with a task or the owner on it ÷ GPU·h online", "有任务或主人在用的卡·时 ÷ 在线的卡·时"))}"><div class="l">${tr("Occupancy", "占用率")}</div><div class="v">${occ == null ? "—" : Math.round(occ)}<small>%</small></div><div class="d">${fx(busyH, 1)} / ${fx(gpuH, 1)} ${gh}</div></div>
+      <div class="sv" data-tip="${esc(tr("GPU·h nobody used: could have gone to agents but sat idle", "没人用的卡·时：本可以分给 Agent 却空着"))}"><div class="l">${tr("Idle", "空着")}</div><div class="v">${fx(s.idle_h, 1)}<small>${gh}</small></div><div class="d">${topIdle || "—"}</div></div>
+      <div class="sv"><div class="l">${tr("Tasks", "任务")}</div><div class="v">${s.granted}<small>${tr("started", "个开始")}</small></div><div class="d" style="white-space:normal">${tr(`${s.finished} done · ${s.failed} failed · ${s.preempted} taken back`, `完成 ${s.finished} · 失败 ${s.failed} · 被收回 ${s.preempted}`)}</div></div>
+      <div class="sv" data-tip="${esc(tr("From joining the queue to getting a GPU", "从开始排队到拿到卡"))}"><div class="l">${tr("Queue wait", "排队等待")}</div><div class="v" style="font-size:18px">${s.wait_avg_s == null ? tr("nobody queued", "没人排过") : tr("avg ", "平均 ") + dur(s.wait_avg_s)}</div><div class="d">${s.wait_max_s == null ? "—" : tr("max ", "最长 ") + dur(s.wait_max_s)}</div></div>
+      <div class="sv" data-tip="${esc(tr("Local GPUs only (Slurm clusters not counted)", "只算本地卡（不含 Slurm 集群）"))}"><div class="l">${tr("Energy · local GPUs", "耗电 · 本地卡")}</div><div class="v">${fx(s.energy_kwh, 1)}<small>kWh</small></div><div class="d">${tr("now ", "现在 ")}${s.power_now_w ?? "—"} W</div></div>
+      <div class="sv"><div class="l">${tr("Peak temperature", "最高温度")}</div><div class="v">${s.temp_max == null ? "—" : s.temp_max}<small>°C</small></div><div class="d">${tr("all GPUs, every minute", "所有卡 · 每分钟采样")}</div></div>
+      ${lendTile}
+      <div class="sv"><div class="l">${tr("Active agents", "活跃 Agent")}</div><div class="v">${(S.agents || []).filter(a => a.active).length}<small>${tr("", "个")}</small></div><div class="d">${tr("used the pool in the last 2 h", "近 2 小时来过资源池")}</div></div>
+    </div>
+    ${rows ? `<div class="sub-h">${tr("Per machine: occupancy and average utilization", "各机器：占用和平均利用率")}</div>${rows}
+    <div class="legend sm"><span><i class="sw ca"></i>${tr("tasks", "任务")}</span><span><i class="sw co"></i>${tr("owner using", "主人在用")}</span><span><i class="sw" style="background:var(--track)"></i>${tr("free", "空着")}</span></div>` : ""}
+    ${prows ? `<div class="sub-h">${tr("By project (GPU·h)", "按项目（卡·时）")}</div>${prows}` : ""}`);
+}
+
+/* ---------------- Charts (W&B-style small multiples: crosshair synced within a panel) ---------------- */
+const CH = {};
+let chSeq = 0;
+function niceMax(v) {
+  if (!(v > 0)) return 1;
+  const p = Math.pow(10, Math.floor(Math.log10(v)));
+  for (const m of [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * p >= v * 1.04) return m * p;
+  return 10 * p;
+}
+function tickStep(span) {
+  for (const s of [60, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400]) if (span / s <= 6) return s;
+  return 86400;
+}
+function lineChart(o) {
+  const id = "ch" + (++chSeq);
+  const W = Math.max(260, Math.round(o.w || 400)), Hh = o.h || 128, pl = 38, pr = 8, pt = 8, pb = 20;
+  const yMin = o.yMin || 0;
+  let mx = o.yMax;
+  if (!mx) { mx = 0; for (const s of o.series) for (const v of s.v) if (v != null && v > mx) mx = v; mx = niceMax(mx - yMin) + yMin; }
+  const t0 = o.t0, t1 = Math.max(o.t1, o.t0 + 1);
+  const X = t => pl + (t - t0) / (t1 - t0) * (W - pl - pr), Y = v => pt + (1 - (Math.min(mx, v) - yMin) / (mx - yMin || 1)) * (Hh - pt - pb);
+  const fa = o.fmtAxis || (v => +(+v).toFixed(v % 1 ? (Math.abs(v) < 1 ? 2 : 1) : 0));
+  let g = "";
+  for (const f of [0, .5, 1]) {
+    const v = yMin + f * (mx - yMin), y = Y(v);
+    g += `<line class="gl" x1="${pl}" x2="${W - pr}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}"/><text x="${pl - 5}" y="${(y + 3.5).toFixed(1)}" text-anchor="end">${esc(fa(v))}</text>`;
+  }
+  const ts = tickStep(t1 - t0);
+  for (let t = Math.ceil(t0 / ts) * ts; t <= t1; t += ts) g += `<text x="${X(t).toFixed(1)}" y="${Hh - 5}" text-anchor="middle">${hm(t)}</text>`;
+  let paths = "";
+  for (const s of o.series) {
+    const gaps = [];
+    for (let i = 1; i < s.t.length; i++) gaps.push(s.t[i] - s.t[i - 1]);
+    gaps.sort((a, b) => a - b);
+    const maxGap = Math.max(30, (gaps[Math.floor(gaps.length / 2)] || 60) * 4);
+    let d = "", pen = false, prevT = null;
+    s.t.forEach((t, i) => {
+      const v = s.v[i];
+      if (v == null || (prevT != null && t - prevT > maxGap)) pen = false;
+      if (v != null) { d += `${pen ? "L" : "M"}${X(t).toFixed(1)},${Y(v).toFixed(1)}`; pen = true; }
+      prevT = t;
+    });
+    if (s.t.length === 1 && s.v[0] != null) d += "h2";
+    paths += `<path class="ln ${s.cls || "acc"}" d="${d}"/>`;
+  }
+  CH[id] = {W, pl, pr, t0, t1, series: o.series, fmt: o.fmt || (v => fx(v)), unit: o.unit || ""};
+  const legend = o.series.length > 1 ? `<div class="legend">${o.series.map(s => `<span><i class="sw ${s.cls}"></i>${esc(s.name)}</span>`).join("")}</div>` : "";
+  return `<div class="ch" data-ch="${id}"><div class="ch-h"><span class="ch-t">${esc(o.title)}</span><span class="ch-v">${readout(id, null)}</span></div>${legend}
+    <svg viewBox="0 0 ${W} ${Hh}">${g}${paths}<line class="xh" x1="0" x2="0" y1="${pt}" y2="${Hh - pb}"/></svg></div>`;
+}
+function valAt(s, t) {
+  if (!s.t.length) return null;
+  let lo = 0, hi = s.t.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (s.t[m] < t) lo = m; else hi = m; }
+  const i = Math.abs(s.t[lo] - t) <= Math.abs(s.t[hi] - t) ? lo : hi;
+  return {i, v: s.v[i], t: s.t[i]};
+}
+function readout(id, t) {
+  const c = CH[id];
+  if (!c) return "";
+  const parts = c.series.map(s => {
+    let r = null;
+    if (t == null) { let i = s.v.length - 1; while (i >= 0 && s.v[i] == null) i--; if (i >= 0) r = {i, v: s.v[i], t: s.t[i]}; }
+    else r = valAt(s, t);
+    const v = r && r.v != null ? c.fmt(r.v) + c.unit : "—";
+    const step = r && s.step && s.step[r.i] != null ? ` <span class="faint">step ${esc(s.step[r.i])}</span>` : "";
+    return c.series.length > 1 ? `<i class="sw ${s.cls}" style="vertical-align:-1px"></i> <b>${esc(v)}</b>` : `<b>${esc(v)}</b>${step}`;
+  });
+  return (t != null ? `<span class="faint">${hm(t, true)}</span> ` : "") + parts.join(" &nbsp;");
+}
+function chartHover(e) {
+  const panel = $("#shBody");
+  const svg = e.target && e.target.closest && e.target.closest(".ch svg");
+  if (!svg || !panel.contains(svg)) {
+    if (panel._hov) { panel._hov = false; panel.querySelectorAll(".ch").forEach(c => { c.classList.remove("hov"); c.querySelector(".ch-v").innerHTML = readout(c.dataset.ch, null); }); }
+    return;
+  }
+  const c0 = CH[svg.parentNode.dataset.ch];
+  if (!c0) return;
+  const r = svg.getBoundingClientRect(), cx = e.touches ? e.touches[0].clientX : e.clientX;
+  const x = (cx - r.left) * (c0.W / r.width);
+  const t = c0.t0 + (x - c0.pl) / (c0.W - c0.pl - c0.pr) * (c0.t1 - c0.t0);
+  if (t < c0.t0 || t > c0.t1) return;
+  panel._hov = true;
+  panel.querySelectorAll(".ch").forEach(c => {
+    const m = CH[c.dataset.ch];
+    if (!m) return;
+    c.classList.add("hov");
+    const ln = c.querySelector(".xh");
+    if (t >= m.t0 && t <= m.t1) {
+      const xx = m.pl + (t - m.t0) / (m.t1 - m.t0) * (m.W - m.pl - m.pr);
+      ln.setAttribute("x1", xx); ln.setAttribute("x2", xx); ln.style.opacity = "";
+    } else ln.style.opacity = 0;
+    c.querySelector(".ch-v").innerHTML = readout(c.dataset.ch, t);
+  });
+}
+document.addEventListener("mousemove", chartHover);
+document.addEventListener("touchmove", chartHover, {passive: true});
+function occStrip(segs, t0, t1, W) {
+  W = Math.max(260, Math.round(W || 400));
+  const pl = 38, pr = 8, X = t => pl + (Math.max(t0, Math.min(t1, t)) - t0) / (t1 - t0) * (W - pl - pr);
+  const rects = (segs || []).map(([s, e, lab]) => {
+    const p = parseLab(lab);
+    if (!p || X(e) - X(s) < .5) return "";
+    return `<rect class="${p.cls}" x="${X(s).toFixed(1)}" y="2" width="${Math.max(1, X(e) - X(s) - 1).toFixed(1)}" height="14" rx="3" data-tip="${esc(`${p.txt}\n${clock(s)} – ${clock(e)} (${dur(e - s)})`)}"/>`;
+  }).join("");
+  return `<svg class="occ" viewBox="0 0 ${W} 18"><text x="${pl - 5}" y="13" text-anchor="end" style="font-size:11px;fill:var(--ink3)">${tr("use", "占用")}</text>
+    <rect x="${pl}" y="2" width="${W - pl - pr}" height="14" rx="3" style="fill:var(--sunken)"/>${rects}</svg>`;
+}
+
+/* ---------------- Detail sheet ---------------- */
+let sheet = null, sheetRange = localStorage.gpoolSheetRange || "live", sheetTimer = null, sheetData = null;
+const RANGES = () => [["live", tr("Live", "实时")], ["1", tr("1 h", "1 小时")], ["6", tr("6 h", "6 小时")], ["24", tr("24 h", "24 小时")]];
+function route() {
+  const m = /^#(gpu|host|lease)\/(.+)$/.exec(location.hash);
+  if (!m) { closeSheetUI(); return; }
+  sheet = {kind: m[1], parts: m[2].split("/").map(decodeURIComponent)};
+  sheetData = null;
+  $("#sheet").classList.add("on"); $("#scrim").classList.add("on");
+  setHTML($("#shHead"), ""); setHTML($("#shBody"), `<div class="empty">${tr("Loading…", "加载中…")}</div>`);
+  $("#shBody").scrollTop = 0;
+  loadSheet(true);
+}
+function closeSheetUI() {
+  sheet = null; sheetData = null; clearTimeout(sheetTimer);
+  $("#sheet").classList.remove("on");
+  if (!$("#drawer").classList.contains("on")) $("#scrim").classList.remove("on");
+}
+function closeSheet() { if (location.hash) history.pushState("", document.title, location.pathname + location.search); closeSheetUI(); }
+addEventListener("hashchange", route);
+async function loadSheet(first) {
+  clearTimeout(sheetTimer);
+  if (!sheet) return;
+  const sk = sheet;
+  try {
+    let d;
+    if (sk.kind === "gpu") d = await api(`/api/gpu/${encodeURIComponent(sk.parts[0])}/${+sk.parts[1]}?range=${sheetRange}`);
+    else if (sk.kind === "host") d = await api(`/api/host/${encodeURIComponent(sk.parts[0])}?range=${sheetRange}`);
+    else d = await api(`/api/lease/${encodeURIComponent(sk.parts[0])}?full=1`);
+    if (sheet !== sk) return;
+    sheetData = d;
+    if (!$("#shBody")._hov) renderSheet();
+  } catch (e) {
+    if (first && sheet === sk) setHTML($("#shBody"), `<div class="empty">${esc(e.message)}</div>`);
+  }
+  if (sheet === sk) sheetTimer = setTimeout(loadSheet, sk.kind === "lease" ? 10000 : sheetRange === "live" ? 5000 : 60000);
+}
+function renderSheet() {
+  if (!sheet || !sheetData || !S) return;
+  const inner = Math.min(980, innerWidth) - (innerWidth < 640 ? 20 : 40) - 32;
+  const cw = inner >= 812 ? (inner - 12) / 2 - 22 : inner - 22;
+  for (const k in CH) delete CH[k];
+  if (sheet.kind === "gpu") renderGpuSheet(sheetData, cw, inner);
+  else if (sheet.kind === "host") renderHostSheet(sheetData, cw);
+  else renderLeaseSheet(sheetData, cw);
+}
+const rangeTabs = () => `<div class="tabs">${RANGES().map(([k, t]) => `<button data-act="srange" data-r="${k}" class="${sheetRange === k ? "sel" : ""}">${t}</button>`).join("")}</div>`;
+const kv = (label, val, sub, cls) => `<div class="kv ${cls || ""}"><span>${label}</span><b>${val}</b>${sub ? `<small>${sub}</small>` : ""}</div>`;
+function notesSection(list, scope, target, label, extra) {
+  const own = isOwner();
+  return `<section><h4>${icn("note", 15, "var(--warn)")} ${extra ? tr("Notes & messages", "备注与消息") : tr("Notes", "备注")}<span class="sp"></span>
+    ${own ? `<button class="btn sm" data-act="compose" data-scope="${scope}" data-target="${esc(target)}" data-label="${esc(label)}">${tr("Add note / message", "加备注 / 发消息")}</button>` : ""}</h4>
+    ${list.length ? `<div class="notes" style="margin-top:0">${list.map(n => noteRow(n, {label: n.scope !== scope})).join("")}</div>`
+      : `<div class="empty">${scope === "lease" ? tr("No notes. Notes written here are shown to agents when they check this task.", "没有备注。写在这里的备注，Agent 查看这个任务时会看到。")
+        : tr("No notes. Notes written here are shown to agents when they claim or check this resource.", "没有备注。写在这里的备注，Agent 申请或查看这里时会看到。")}</div>`}
+    ${extra || ""}</section>`;
+}
+const ser = (d, k, conv) => ({name: k, cls: "acc", t: d.t, v: conv ? d[k].map(v => v == null ? null : conv(v)) : d[k]});
+function procTable(procs, hasMem) {
+  if (!procs || !procs.length) return `<div class="empty">${tr("No GPU processes.", "没有 GPU 进程。")}</div>`;
+  const t = now();
+  const rows = [...procs].sort((a, b) => (b.mem_mb || 0) - (a.mem_mb || 0)).map(p => `<tr>
+    <td class="num">${p.pid ?? "—"}</td><td>${esc(p.user || (p.mine === false ? tr("other user", "其他用户") : ""))}</td>
+    <td style="white-space:nowrap">${p.lease ? `<a href="#lease/${esc(p.lease)}">${tr("gpool task", "gpool 任务")}</a>` : esc(KIND(p.kind) || p.kind || "—")}</td>
+    ${hasMem ? `<td class="num">${p.mem_mb != null ? gb(p.mem_mb) + " GB" : "—"}</td>` : ""}
+    <td class="num">${p.cpu != null ? fx(p.cpu) + "%" : "—"}</td><td class="num">${p.rss_mb != null ? gb(p.rss_mb) + " GB" : "—"}</td>
+    <td class="num" style="white-space:nowrap">${p.start_ts ? dur(t - p.start_ts) : "—"}</td><td class="cmd">${esc(p.cmd || "")}</td></tr>`).join("");
+  return `<div class="tw"><table class="t ptab"><thead><tr><th>PID</th><th>${tr("User", "用户")}</th><th>${tr("Type", "类型")}</th>${hasMem ? `<th>${tr("VRAM", "显存")}</th>` : ""}<th>CPU</th><th>${tr("RAM", "内存")}</th><th>${tr("Running", "已运行")}</th><th>${tr("Command", "命令")}</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+function leaseLine(l) {
+  return `<div class="o-task clk" data-open="lease/${esc(l.id)}" style="padding:4px 0"><span class="sw ${proj(l.project)}"></span>
+    <span class="t"><b>${esc(l.project)}</b> · ${esc(l.holder)} <span class="muted">${esc(l.purpose || "")}${l.progress ? " · " + esc(l.progress) : ""}</span></span>
+    <span class="muted small" style="margin-left:auto;white-space:nowrap">${l.eta_ts ? tr("ETA ", "预计 ") + clock(l.eta_ts) : tr("running ", "已跑 ") + dur(now() - l.created)} ›</span></div>`;
+}
+const hoverHint = () => tr("hover to read any moment", "鼠标移上去看每个时刻");
+function renderGpuSheet(d, cw, inner) {
+  const g = d.gpu || {}, h = hostOf(d.host) || {}, sys = d.sys || {};
+  const memT = d.mem_total || g.mem_total || 0, live = sheetRange === "live";
+  const stateTxt = d.kind === "slurm" ? (g.job ? st(g.user === S.slurm_user ? "info" : "neutral", tr(`${g.user} using`, `${g.user} 在用`)) : st("good", tr("free", "空闲")))
+    : ({free: st("good", tr("free", "空闲")), leased: st("info", tr("leased", "租用中")), unmanaged: st("warn", tr("unregistered use", "未登记占用")), owner: st("neutral", tr("owner using", "主人在用")), reserved: st("neutral", tr("not shared", "不开放"))}[g.state] || "");
+  const gname = g.name || (d.kind === "slurm" ? h.gpu_name : "") || "";
+  setHTML($("#shHead"), `<h2>${esc(d.host)} · GPU ${d.index} ${stateTxt}</h2><div class="sub">${esc(gname)}${gname && shortLabel(h) ? " · " : ""}${esc(shortLabel(h))}${g.uuid ? ` · <span class="faint mono">${esc(g.uuid)}</span>` : ""}</div>`);
+  const memPct = memT ? g.mem_used / memT * 100 : 0;
+  const kvs = [
+    kv(tr("Utilization", "利用率"), fx(g.util) + "%", g.mem_util != null ? tr(`memory bandwidth ${g.mem_util}%`, `显存带宽占用 ${g.mem_util}%`) : ""),
+    kv(tr("VRAM", "显存"), `${gb(g.mem_used)} / ${gb(memT)} GB`, `${fx(memPct)}%${g.free_mb != null ? tr(" · allocatable ", " · 可分配 ") + gb(g.free_mb) + " GB" : ""}`),
+    kv(tr("Temperature", "温度"), g.temp != null ? Math.round(g.temp) + "°C" : "—", g.temp >= 83 ? tr("hot", "偏高") : "", g.temp >= 83 ? "warn" : ""),
+    kv(tr("Power", "功耗"), g.power != null ? Math.round(g.power) + " W" : "—", g.power_limit ? tr(`limit ${Math.round(g.power_limit)} W · ${fx(g.power / g.power_limit * 100)}%`, `上限 ${Math.round(g.power_limit)} W · ${fx(g.power / g.power_limit * 100)}%`) : ""),
+  ];
+  if (g.fan != null) kvs.push(kv(tr("Fan", "风扇"), g.fan + "%"));
+  if (g.clock_sm != null) kvs.push(kv(tr("SM clock", "SM 频率"), g.clock_sm + " MHz", g.clock_sm_max ? tr("max ", "最高 ") + g.clock_sm_max + " MHz" : ""));
+  if (g.clock_mem != null) kvs.push(kv(tr("Memory clock", "显存频率"), g.clock_mem + " MHz"));
+  if (g.pstate) kvs.push(kv(tr("Performance state", "性能状态"), esc(g.pstate), esc(g.pcie || "")));
+  if (g.enc != null) kvs.push(kv(tr("Encode / decode", "编码 / 解码"), `${g.enc}% / ${g.dec}%`, tr("NVENC / NVDEC (video playback uses decode)", "NVENC / NVDEC（看视频用解码）")));
+  if (g.driver || sys.cuda) kvs.push(kv(tr("Driver", "驱动"), esc(g.driver || sys.driver || "—"), sys.cuda ? "CUDA " + esc(sys.cuda) : ""));
+  if (d.job) kvs.push(kv(tr("Slurm job", "Slurm 作业"), esc(d.job.id), `${esc(d.job.user)} · ${esc(d.job.name)}${d.job.end_ts ? tr(" · ends by ", " · 最晚 ") + clock(d.job.end_ts) : ""}`));
+  const s = d.series, pl = g.power_limit || null;
+  const tmax = Math.max(0, ...s.temp.filter(v => v != null));
+  const charts = [
+    lineChart({title: tr("GPU utilization", "GPU 利用率"), series: [ser(s, "util")], t0: d.t0, t1: d.t1, yMax: 100, unit: "%", w: cw}),
+    lineChart({title: tr("VRAM", "显存"), series: [ser(s, "mem", v => v / 1024)], t0: d.t0, t1: d.t1, yMax: memT ? memT / 1024 : null, unit: " GB", fmt: v => fx(v, 1), w: cw}),
+    lineChart({title: tr("Temperature", "温度"), series: [ser(s, "temp")], t0: d.t0, t1: d.t1, yMax: Math.max(90, niceMax(tmax)), unit: "°C", w: cw}),
+    lineChart({title: tr("Power", "功耗"), series: [ser(s, "power")], t0: d.t0, t1: d.t1, yMax: pl, unit: " W", w: cw}),
+  ].join("");
+  const ls = d.leases || [];
+  const res = live ? (d.kind === "slurm" ? tr("last ~2 h, one point per 30 s", "最近约 2 小时，30 秒一个点") : tr("last 20 min, one point per 5 s", "最近 20 分钟，5 秒一个点")) : tr("one point per minute", "每分钟一个点");
+  setHTML($("#shBody"), `<section><div class="kvs">${kvs.join("")}</div></section>
+    <section><h4>${IC.chart} ${tr("Charts", "曲线")} <span class="faint small" style="font-weight:400">${res} · ${hoverHint()}</span><span class="sp"></span>${rangeTabs()}</h4>
+      <div class="charts">${charts}</div>${occStrip(d.occupancy, d.t0, d.t1, inner)}</section>
+    ${ls.length ? `<section><h4>${tr("Tasks on this GPU", "正在用这张卡的任务")}</h4>${ls.map(leaseLine).join("")}</section>` : ""}
+    ${d.kind === "local" ? `<section><h4>${tr("Processes", "进程")} <span class="faint small" style="font-weight:400">${h.wsl ? tr("WSL can't report per-process VRAM; all GPU processes are listed", "WSL 里看不到每个进程用了多少显存，这里列出所有用 GPU 的进程") : tr("GPU processes seen by nvidia-smi", "nvidia-smi 看到的 GPU 进程")}</span></h4>${procTable(d.procs, !h.wsl)}</section>` : ""}
+    ${notesSection(d.notes || [], "gpu", d.key, `${d.host} GPU${d.index}`)}`);
+}
+function renderHostSheet(d, cw) {
+  const h = hostOf(d.host) || {}, sys = d.sys || {}, slurm = d.kind === "slurm";
+  setHTML($("#shHead"), `<h2>${esc(d.host)} ${h.online === false ? st("crit", tr("offline", "离线")) : st("good", tr("online", "在线"))}</h2><div class="sub">${esc(d.label || "")}</div>`);
+  const kvs = [];
+  if (sys.cpu != null || sys.cores) kvs.push(kv("CPU", sys.cpu != null ? fx(sys.cpu) + "%" : "—", sys.cores ? tr(`${sys.cores} threads`, sys.cores + " 线程") : ""));
+  if (sys.load) kvs.push(kv(tr("Load 1 / 5 / 15 min", "负载 1 / 5 / 15 分钟"), sys.load.map(v => fx(v, 1)).join(" / ")));
+  if (sys.mem_total) kvs.push(kv(tr("Memory", "内存"), `${gb(sys.mem_used)} / ${gb(sys.mem_total)} GB`, `${fx(sys.mem_used / sys.mem_total * 100)}%${sys.swap_used ? " · swap " + gb(sys.swap_used) + " GB" : ""}`));
+  if (sys.disk_total) kvs.push(kv(tr("Disk ", "磁盘 ") + esc(sys.disk_path || (slurm ? "/scratch" : "home")), tr(`${sys.disk_free} GB free`, `剩 ${sys.disk_free} GB`), tr(`of ${sys.disk_total} GB`, `共 ${sys.disk_total} GB`), sys.disk_free < 50 ? "warn" : ""));
+  if (sys.uptime) kvs.push(kv(tr("Uptime", "已开机"), dur(sys.uptime)));
+  if (sys.driver || sys.cuda) kvs.push(kv(tr("Driver", "驱动"), esc(sys.driver || "—"), sys.cuda ? "CUDA " + esc(sys.cuda) : ""));
+  if (d.stats) kvs.push(kv(tr("Last 24 hours", "过去 24 小时"), tr(`util ${d.stats.util ?? "—"}%`, `利用率 ${d.stats.util ?? "—"}%`), tr(`tasks ${d.stats.busy_h} · free ${d.stats.idle_h} GPU·h`, `任务 ${d.stats.busy_h} · 空 ${d.stats.idle_h} 卡·时`)));
+  const s = d.series, gs = Object.entries(d.gpu_series || {}).filter(([, v]) => v.t.length).sort((a, b) => a[0].localeCompare(b[0], undefined, {numeric: true}));
+  const memMax = Math.max(1, ...(d.gpus || []).map(g => g.mem_total || 0)) / 1024;
+  const charts = [];
+  if (s.t.length) {
+    charts.push(lineChart({title: "CPU", series: [ser(s, "cpu")], t0: d.t0, t1: d.t1, yMax: 100, unit: "%", w: cw}));
+    charts.push(lineChart({title: tr("Memory", "内存"), series: [ser(s, "mem", v => v / 1024)], t0: d.t0, t1: d.t1, yMax: sys.mem_total ? sys.mem_total / 1024 : null, unit: " GB", fmt: v => fx(v, 1), w: cw}));
+  }
+  if (gs.length) {
+    charts.push(lineChart({title: tr("Utilization per GPU", "各卡利用率"), series: gs.map(([k, v], i) => ({name: "GPU " + k.split("/")[1], cls: "c" + (i % 8), t: v.t, v: v.util})), t0: d.t0, t1: d.t1, yMax: 100, unit: "%", w: cw}));
+    charts.push(lineChart({title: tr("VRAM per GPU", "各卡显存"), series: gs.map(([k, v], i) => ({name: "GPU " + k.split("/")[1], cls: "c" + (i % 8), t: v.t, v: v.mem.map(x => x == null ? null : x / 1024)})), t0: d.t0, t1: d.t1, yMax: memMax, unit: " GB", fmt: v => fx(v, 1), w: cw}));
+  }
+  const gl = (d.gpus || []).map(g => `<div class="o-task clk" data-open="gpu/${esc(d.host)}/${g.index}">
+      <b>GPU ${g.index}</b><span class="t">${fx(g.util)}% · ${gb(g.mem_used)} / ${gb(g.mem_total)} GB${g.temp != null ? " · " + Math.round(g.temp) + "°C" : ""}${g.power != null ? " · " + Math.round(g.power) + " W" : ""}</span>
+      <span class="muted small" style="margin-left:auto;white-space:nowrap">${g.job ? esc((g.user || "") + " · job " + g.job) : esc(GSTATE(g.state) || tr("free", "空闲"))} ›</span></div>`).join("");
+  const jobs = slurm && d.jobs && d.jobs.length ? `<section><h4>${tr(`Slurm jobs (${d.jobs.length})`, `Slurm 作业（${d.jobs.length}）`)}</h4><div class="tw"><table class="t"><thead><tr><th>${tr("Job", "作业")}</th><th>${tr("User", "用户")}</th><th>${tr("State", "状态")}</th><th>GPU</th><th>${tr("Elapsed / limit", "已用 / 时限")}</th><th>${tr("Name", "名字")}</th><th>${tr("Ends by", "最晚结束")}</th></tr></thead><tbody>
+    ${d.jobs.map(j => `<tr><td class="num">${esc(j.id)}</td><td>${esc(j.user)}</td><td>${j.state === "RUNNING" ? st("good", tr("running", "运行中")) : st("warn", tr("queued", "排队"), j.reason)}</td><td class="num">${j.gpus}</td>
+      <td class="num">${esc(j.elapsed)} / ${esc(j.limit)}</td><td>${esc(j.name)}</td><td class="num">${j.end_ts ? clock(j.end_ts) : "—"}</td></tr>`).join("")}</tbody></table></div></section>` : "";
+  setHTML($("#shBody"), `<section>${kvs.length ? `<div class="kvs">${kvs.join("")}</div>` : `<div class="empty">${tr("No system data yet (reported once the node is upgraded).", "还没有系统数据（节点升级后才会上报）。")}</div>`}</section>
+    <section><h4>${IC.chart} ${tr("Charts", "曲线")} <span class="faint small" style="font-weight:400">${hoverHint()}</span><span class="sp"></span>${rangeTabs()}</h4>${charts.length ? `<div class="charts">${charts.join("")}</div>` : `<div class="empty">${tr("No data for this period.", "这段时间没有数据。")}</div>`}</section>
+    <section class="glist"><h4>GPU</h4>${gl || `<div class="empty">—</div>`}</section>${jobs}
+    ${notesSection(d.notes || [], "host", d.host, d.host)}`);
+}
+function renderLeaseSheet(d, cw) {
+  const l = d.lease, t = now(), own = isOwner(), active = l.status !== "ended";
+  const s = LSTATUS(l.status);
+  const nm = esc(l.project + " · " + (l.purpose || l.holder));
+  setHTML($("#shHead"), `<h2><span class="sw ${proj(l.project)}" style="width:12px;height:12px"></span>${esc(l.project)} · ${esc(l.holder)} ${st(s[0], s[1])}</h2>
+    <div class="sub">${esc(l.purpose || tr("(no purpose given)", "（没写用途）"))}</div>
+    ${own && active ? `<div class="quick" style="margin-top:8px"><button class="btn sm" data-act="compose" data-scope="lease" data-target="${esc(l.id)}" data-label="${nm}">${IC.msg}${tr("Note / message", "留言 / 发消息")}</button>
+      <button class="btn sm" data-act="stop" data-id="${esc(l.id)}" data-name="${nm}">${IC.stop}${tr("Stop it", "让它停下")}</button><button class="btn ghost sm" data-act="release" data-id="${esc(l.id)}" data-name="${nm}">${tr("Release lease only", "只释放租约")}</button></div>` : ""}`);
+  const loc = l.kind === "local" ? `${l.host} · GPU ${(l.gpus || []).join(",")}` : `${l.host} · ${nGpus(l.n)}${l.jobid ? " · job " + l.jobid : ""}`;
+  const kvs = [
+    kv(tr("Where", "位置"), esc(loc), l.kind === "slurm" ? "Slurm" : l.preemptible ? tr("the owner may take it back any time", "主人随时可能收回") : ""),
+    kv(tr("Started", "开始"), clock(l.created), (active ? tr("running ", "已跑 ") : tr("ran ", "跑了 ")) + dur((l.ended || t) - l.created)),
+    kv(active ? tr("Expected end", "预计结束") : tr("Ended", "结束"), active ? (l.eta_ts ? clock(l.eta_ts) : tr("not reported", "没报")) : clock(l.ended),
+      active ? (l.eta_ts ? (l.eta_ts > t ? tr(`${dur(l.eta_ts - t)} left`, "还有 " + dur(l.eta_ts - t)) : tr("past its ETA", "已超预计")) : "") : esc(endReason(l.end_reason))),
+    kv(tr("Progress", "进度"), esc(l.progress || "—"), l.progress_ts ? tr(`updated ${ago(l.progress_ts)}`, ago(l.progress_ts) + "更新") : ""),
+  ];
+  if (l.mem_gb || l.mem_budget_gb) kvs.push(kv(tr("VRAM", "显存"), l.mem_budget_gb ? tr(`${l.mem_budget_gb} GB budget`, l.mem_budget_gb + " GB 预算") : "≥ " + l.mem_gb + " GB", l.mem_gb ? tr("asked for ≥ ", "申请 ≥ ") + l.mem_gb + " GB" : ""));
+  if (l.waited != null) kvs.push(kv(tr("Waited in queue", "排队等了"), dur(l.waited)));
+  if (l.est_hours) kvs.push(kv(tr("Requested time", "申请时长"), tr(`${l.est_hours} h`, l.est_hours + " 小时")));
+  if (l.idle_warn) kvs.push(kv(tr("GPU idle", "GPU 空转"), dur(l.idle_for), tr("utilization <5%", "利用率 <5%"), "warn"));
+  if (l.exit_code != null) kvs.push(kv(tr("Exit code", "退出码"), esc(l.exit_code)));
+  if (l.cmd) kvs.push(kv(tr("Command", "命令"), `<span class="mono">${esc(l.cmd)}</span>`, l.pid ? `pid ${l.pid} @ ${esc(l.run_host || "")}` : "", "w"));
+  if (l.cwd) kvs.push(kv(tr("Directory", "目录"), `<span class="mono">${esc(l.cwd)}</span>`, tr(`from ${esc(l.origin || "?")}`, `从 ${esc(l.origin || "?")} 发起`) + (l.session ? tr(" · session ", " · 会话 ") + esc(String(l.session).slice(0, 8)) : ""), "w"));
+  const t0 = l.created, t1 = l.ended || t;
+  const ms = Object.entries(l.metrics || {}).map(([k, pts]) => lineChart({title: k, series: [{name: k, cls: "acc", t: pts.map(p => p[2]), v: pts.map(p => p[1]), step: pts.map(p => p[0])}],
+    t0, t1, yMin: Math.min(0, ...pts.map(p => p[1])), fmt: v => Math.abs(v) >= 100 ? fx(v) : String(+(+v).toPrecision(4)), w: cw}));
+  const gs = Object.entries(d.gpu_series || {}).filter(([, v]) => v.t.length), multi = gs.length > 1;
+  const mk = (k, conv) => gs.map(([key, v], i) => ({name: "GPU " + key.split("/")[1], cls: multi ? "c" + (i % 8) : "acc", t: v.t, v: conv ? v[k].map(x => x == null ? null : conv(x)) : v[k]}));
+  const sysCharts = gs.length ? [
+    lineChart({title: tr("GPU utilization", "GPU 利用率"), series: mk("util"), t0, t1, yMax: 100, unit: "%", w: cw}),
+    lineChart({title: tr("VRAM", "显存"), series: mk("mem", v => v / 1024), t0, t1, unit: " GB", fmt: v => fx(v, 1), w: cw}),
+    lineChart({title: tr("Temperature", "温度"), series: mk("temp"), t0, t1, unit: "°C", w: cw}),
+    lineChart({title: tr("Power", "功耗"), series: mk("power"), t0, t1, unit: " W", w: cw}),
+  ].join("") : "";
+  const plog = (l.progress_log || []).slice().reverse(), msgs = d.messages || [];
+  setHTML($("#shBody"), `<section><div class="kvs">${kvs.join("")}</div></section>
+    ${ms.length ? `<section><h4>${IC.chart} ${tr("Metrics", "指标")} <span class="faint small" style="font-weight:400">${tr("reported by the agent with", "Agent 用")} gpool update --metric loss=… --step N${tr("", " 上报")}</span></h4><div class="charts">${ms.join("")}</div></section>` : ""}
+    <section><h4>${tr(`Progress log (${plog.length})`, `进度记录（${plog.length}）`)}</h4>${plog.length ? `<div class="plog">${plog.slice(0, 40).map(p => `<div><time>${clock(p[0])}</time><span>${esc(p[1] || "—")}</span><span class="e">${p[2] ? tr("ETA ", "预计 ") + clock(p[2]) : ""}</span></div>`).join("")}</div>`
+      : `<div class="empty">${tr("The agent hasn't reported progress yet", "Agent 还没汇报过进度")} (<code>gpool update -p "…" --eta 2h</code>)</div>`}</section>
+    ${sysCharts ? `<section><h4>${IC.chart} ${tr("GPUs during this task", "这次任务期间的 GPU")} <span class="faint small" style="font-weight:400">${hoverHint()}</span></h4><div class="charts">${sysCharts}</div></section>` : ""}
+    ${notesSection(d.notes || [], "lease", l.id, l.project + " · " + (l.purpose || l.holder), own ? `<div class="sub-h">${tr(`Messages sent to it (${msgs.length})`, `发给它的消息（${msgs.length}）`)}</div>${msgs.length ? msgs.map(msgRow).join("") : `<div class="empty">${tr("None sent yet.", "还没发过。")}</div>`}` : "")}`);
+}
+$("#shClose").onclick = closeSheet;
+
+/* ---------------- Note / message popover ---------------- */
+let pop = null;
+const SCOPES = () => [["global", tr("Global", "全局")], ["project", tr("Project", "项目")], ["host", tr("Machine", "机器")], ["gpu", tr("One GPU", "一张卡")], ["lease", tr("One task", "一个任务")], ["agent", tr("One agent", "一个 Agent")]];
+function targetsFor(scope) {
+  if (scope === "global") return [["", tr("All agents", "所有 Agent")]];
+  if (scope === "host") return S.hosts.map(h => [h.id, shortLabel(h) ? `${h.id} (${shortLabel(h)})` : h.id]);
+  if (scope === "gpu") {
+    const out = [];
+    for (const h of S.hosts) for (const g of (h.kind === "local" ? h.gpus || [] : (h.slurm ? h.slurm.gpus : []))) out.push([`${h.id}/${g.index}`, `${h.id} GPU${g.index}`]);
+    return out;
+  }
+  if (scope === "project") return [...new Set([...Object.keys(S.projects || {}), ...S.leases.map(l => l.project), ...S.waiters.map(w => w.project)].filter(Boolean))].map(p => [p, p]);
+  if (scope === "lease") return S.leases.map(l => [l.id, `${l.project} · ${l.purpose || l.holder}`]);
+  if (scope === "agent") return (S.agents || []).map(a => [a.key, `${a.holder}${a.project ? " · " + a.project : ""}`]);
+  return [];
+}
+function openComposer(o, anchor) {
+  pop = {...o};
+  if (o.picker) { pop.scope = pop.scope || "global"; pop.target = pop.target ?? ""; }
+  drawPop();
+  const el = $("#pop");
+  el.classList.remove("hide");
+  const r = anchor ? anchor.getBoundingClientRect() : {left: innerWidth / 2 + 180, bottom: 80, top: 80};
+  const pw = el.offsetWidth, ph = el.offsetHeight;
+  let x = Math.min(innerWidth - pw - 8, Math.max(8, r.left - pw + 40)), y = r.bottom + 6;
+  if (y + ph > innerHeight - 8) y = Math.max(8, r.top - ph - 6);
+  if (innerWidth < 640) { x = 8; y = Math.max(8, innerHeight - ph - 8); }
+  el.style.left = x + "px"; el.style.top = y + "px";
+  setTimeout(() => { const ta = $("#popText"); if (ta) ta.focus(); }, 30);
+}
+function drawPop() {
+  const o = pop, el = $("#pop");
+  const tg = o.picker ? targetsFor(o.scope) : [];
+  if (o.picker && o.scope !== "global" && !tg.some(x => x[0] === o.target)) o.target = tg.length ? tg[0][0] : "";
+  const msgOnly = o.scope === "agent" || o.msgOnly, edit = !!o.noteId, rs = recips(o.scope, o.target);
+  const exp = o.scope === "lease" ? [["", tr("until the task ends", "随任务结束")], ["1h", tr("1 hour", "1 小时")], ["3h", tr("3 hours", "3 小时")]]
+    : [["", tr("no expiry", "一直有效")], ["1h", tr("1 hour", "1 小时")], ["3h", tr("3 hours", "3 小时")], ["24:00", tr("until midnight", "到今晚 24 点")], ["08:00", tr("until 08:00 tomorrow", "到明早 8 点")], ["7d", tr("7 days", "7 天")]];
+  const names = rs.length ? " (" + esc(list(rs.slice(0, 5))) + (rs.length > 5 ? tr(", …", " 等") : "") + ")" : "";
+  const title = edit ? tr("Edit note · ", "改备注 · ") + esc(o.label) : o.picker ? tr("New note / message", "新建备注 / 消息") : msgOnly ? tr("Message to ", "发消息给 ") + esc(o.label) : esc(o.label);
+  el.innerHTML = `<h5>${msgOnly ? IC.msg : IC.note}<span>${title}</span><span class="sp"></span><button class="ib" data-act="pop-close">${IC.x}</button></h5>
+    ${o.picker ? `<div class="pick"><select id="popScope">${SCOPES().map(([k, t]) => `<option value="${k}"${k === o.scope ? " selected" : ""}>${t}</option>`).join("")}</select>
+      <select id="popTarget"${o.scope === "global" ? " disabled" : ""}>${tg.map(([k, t]) => `<option value="${esc(k)}"${k === o.target ? " selected" : ""}>${esc(t)}</option>`).join("") || `<option>${tr("(nothing to pick)", "（没有可选的）")}</option>`}</select></div>` : ""}
+    <textarea id="popText" placeholder="${esc(msgOnly ? tr("What should it know? It sees this on its next tool call", "要告诉它什么？它下一次调用工具时就会看到")
+      : tr("e.g. this GPU sometimes drops off the bus, no long jobs / cluster maintenance tonight / lower the batch size to 16", "例如：这张卡偶尔掉卡，别放长任务 / 今晚集群维护 / batch 降到 16"))}">${esc(o.text || "")}</textarea>
+    ${msgOnly ? `<div class="who2">${tr(`Pushed right away to ${esc(list(rs) || o.label || "")}: Claude sessions see it within ~20 s; it also shows on the command line and in task logs. It can answer with <code>gpool reply</code>.`,
+        `立刻推给 ${esc(list(rs) || o.label || "")}：Claude 会话约 20 秒内看到，命令行和任务日志里也会出现；它可以用 <code>gpool reply</code> 回复你。`)}</div>`
+      : `<div class="row">${tr("Expires", "有效期")} <select id="popExp">${exp.map(([k, t]) => `<option value="${k}">${t}</option>`).join("")}</select></div>
+         <div class="who2"><b>${tr("Save", "保存")}</b>${tr(": agents see it later when they claim or check ", "：Agent 以后申请、查看")}${o.scope === "global" ? tr("resources", "资源") : tr("this", "这里")}${tr(", without interrupting running work.", "时看到，不打扰正在干活的。")}<br><b>${tr("Notify", "通知")}</b>${tr(": ", "：")}${rs.length ? tr(`pushed right away to the ${rs.length} agent${rs.length > 1 ? "s" : ""} involved now${names}.`, `立刻推给现在相关的 ${rs.length} 个 Agent${names}。`) : tr("no agent is using this right now, so it can only be saved as a note.", "现在没有 Agent 在用这里，只能先保存成备注。")}</div>`}
+    <div class="acts">${msgOnly ? `<button class="btn primary" data-act="pop-send" data-mode="msg">${tr("Send", "发送")}</button>`
+      : `${edit ? "" : `<button class="btn ghost" data-act="pop-send" data-mode="msg" ${rs.length ? "" : "disabled"} data-tip="${esc(tr("Push to the current agents only, don't keep a note", "只推送给现在的 Agent，不留作备注"))}">${tr("Notify only", "只通知")}</button>`}
+         <button class="btn" data-act="pop-send" data-mode="save">${tr("Save", "保存")}</button>
+         <button class="btn primary" data-act="pop-send" data-mode="both" ${rs.length ? "" : "disabled"}>${tr("Save & notify", "保存并通知")}${rs.length ? tr(` ${rs.length}`, " " + rs.length + " 个") : ""}</button>`}</div>`;
+  const sc = $("#popScope"), tgt = $("#popTarget");
+  if (sc) sc.onchange = () => { pop.text = $("#popText").value; pop.scope = sc.value; pop.target = ""; drawPop(); };
+  if (tgt) tgt.onchange = () => { pop.text = $("#popText").value; pop.target = tgt.value; drawPop(); };
+}
+function closePop() { pop = null; $("#pop").classList.add("hide"); }
+function expTs(v) {
+  if (!v) return null;
+  let m = /^(\d+)h$/.exec(v); if (m) return Date.now() / 1000 + m[1] * 3600;
+  m = /^(\d+)d$/.exec(v); if (m) return Date.now() / 1000 + m[1] * 86400;
+  if (v === "24:00") { const d = new Date(); d.setHours(24, 0, 0, 0); return d / 1000; }
+  return untilTs(v);
+}
+const nAgents = n => tr(`${n} agent${n === 1 ? "" : "s"}`, `${n} 个 Agent`);
+async function popSend(mode) {
+  const o = pop, text = $("#popText").value.trim();
+  if (!text) { toast(tr("Write something first", "先写点内容"), true); return; }
+  const exp = $("#popExp") ? expTs($("#popExp").value) : null;
+  let r;
+  if (o.noteId) {
+    r = await api(`/api/notes/${o.noteId}`, {text, expires: exp, notify: mode === "both"});
+    toast(tr("Note updated", "已更新备注") + (r.message ? tr(` and ${nAgents(r.message.recipients.length)} notified`, `，并通知了 ${r.message.recipients.length} 个 Agent`) : ""));
+  } else if (mode === "msg") {
+    r = await api("/api/messages", {scope: o.scope, target: o.target, text});
+    toast(tr(`Sent; ${nAgents(r.message.recipients.length)} will get it`, `已发出，${r.message.recipients.length} 个 Agent 会收到`));
+  } else {
+    r = await api("/api/notes", {scope: o.scope, target: o.target, text, expires: exp, notify: mode === "both"});
+    toast(tr("Note saved", "已保存备注") + (r.message ? tr(` and ${nAgents(r.message.recipients.length)} notified`, `，并通知了 ${r.message.recipients.length} 个 Agent`) : ""));
+  }
+  closePop();
+  await tick(true);
+  if (sheet) loadSheet();
+}
+document.addEventListener("mousedown", e => { if (pop && !e.target.closest("#pop") && !e.target.closest("[data-act]")) closePop(); });
+
+/* ---------------- Actions ---------------- */
+function untilTs(s) {
+  const n = new Date();
+  let m = /^(\d+(?:\.\d+)?)h$/.exec(s);
+  if (m) return Date.now() / 1000 + m[1] * 3600;
+  m = /^(\d{1,2}):(\d{2})$/.exec(s);
+  if (m) { const d = new Date(n); d.setHours(+m[1], +m[2], 0, 0); if (d <= n) d.setDate(d.getDate() + 1); return d / 1000; }
+  return null;
+}
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-act]");
+  if (!b) {
+    const o = e.target.closest("[data-open]");
+    if (o && !e.target.closest("a")) location.hash = "#" + o.dataset.open;
+    return;
+  }
+  if (b.disabled) return;
+  e.preventDefault();
+  const a = b.dataset.act, h = S && ((b.dataset.host && hostOf(b.dataset.host)) || S.hosts.find(x => x.owner));
+  try {
+    if (a === "compose") { openComposer({scope: b.dataset.scope, target: b.dataset.target, label: b.dataset.label, msgOnly: !!b.dataset.msg}, b); return; }
+    if (a === "compose-new") { openComposer({picker: true}, b); return; }
+    if (a === "pop-close") { closePop(); return; }
+    if (a === "pop-send") { await popSend(b.dataset.mode); return; }
+    if (a === "srange") { sheetRange = b.dataset.r; localStorage.gpoolSheetRange = sheetRange; loadSheet(); return; }
+    if (a === "copy") {
+      const it = JOIN && (JOIN.items || [])[+b.dataset.i];
+      if (it) { await copyText(it.cmd || ""); toast(tr("Copied", "已复制")); }
+      return;
+    }
+    if (a === "join") {
+      openDrawer();
+      setTimeout(() => { const j = $("#joinSec"); if (j) j.scrollIntoView({block: "start"}); }, 50);
+      return;
+    }
+    if (a === "mode") {
+      if (!h) return;
+      const body = {mode: b.dataset.mode, by: "web"};
+      if (b.dataset.until) { body.until = untilTs(b.dataset.until); body.then = "auto"; }
+      const r = await api(`/api/hosts/${encodeURIComponent(h.id)}/mode`, body);
+      toast(`${alias(h)}: ` + tr(`switched to “${MODE(body.mode)}”`, `已切到「${MODE(body.mode)}」`) + (body.until ? tr(`, back to “${MODE("auto")}” at ${clock(body.until)}`, `，${clock(body.until)} 后回到「${MODE("auto")}」`) : "") +
+        (r.state ? (r.state.accept ? tr(" · lending", " · 可借出") : tr(" · not lending", " · 不借出")) : ""));
+    } else if (a === "app") {
+      if (!h || !h.owner) return;
+      const k = b.dataset.k, to = b.dataset.to, o = h.owner;
+      const strip = x => x.toLowerCase().replace(/\.exe$/, "");
+      const gn = (o.game_names || []).filter(x => strip(x) !== k), ig = (o.ignore_names || []).filter(x => strip(x) !== k);
+      if (to === "game") gn.push(k); if (to === "ignore") ig.push(k);
+      await api(`/api/hosts/${encodeURIComponent(h.id)}/policy`, {"owner.game_names": gn, "owner.ignore_names": ig});
+      toast(to === "game" ? tr(`From now on, ${k} running counts as owner use`, `以后 ${k} 一运行就算主人在用`) : to === "ignore" ? tr(`${k} is ignored from now on`, `以后忽略 ${k}`) : tr(`${k} is back to the default rules`, `${k} 恢复默认规则`));
+    } else if (a === "release") {
+      if (!confirm(tr(`Release this lease only?\n${b.dataset.name}\n\nUse it to clean up a lease someone forgot: the process is not killed and a Slurm job is not cancelled; it just stops counting against the pool. To really stop the task, use “Stop it”.`,
+        `只释放这个租约？\n${b.dataset.name}\n\n用来清理忘了释放的租约：进程不会被杀，Slurm 作业也不会取消，只是不再占资源池的名额。要真正停掉任务请用「让它停下」。`))) return;
+      await api(`/api/lease/${b.dataset.id}/release`, {reason: tr("released by the owner on the dashboard", "主人在网页上释放")});
+      toast(tr("Released", "已释放"));
+    } else if (a === "stop") {
+      const dflt = tr("stopped by the owner", "主人手动停止");
+      const why = prompt(tr(`Stop this task?\n${b.dataset.name}\n\nLocal task: SIGTERM, killed after 30 s, not requeued. Slurm job: scancel.\nReason (the agent is told; optional):`,
+        `让这个任务停下？\n${b.dataset.name}\n\n本地任务：SIGTERM，30 秒后强制结束，不会自动重排。Slurm 作业：scancel。\n原因（会告诉 Agent，可不填）：`), dflt);
+      if (why === null) return;
+      await api(`/api/lease/${b.dataset.id}/stop`, {reason: why || dflt});
+      toast(tr("Told it to stop", "已让它停下"));
+    } else if (a === "q") {
+      let reason = null;
+      if (b.dataset.q === "remove") { reason = prompt(tr(`Remove ${b.dataset.name} from the queue? Reason (it is told; optional):`, `把 ${b.dataset.name} 移出队列？原因（会告诉它，可不填）：`), ""); if (reason === null) return; }
+      await api(`/api/waiters/${b.dataset.id}/move`, {action: b.dataset.q, reason});
+    } else if (a === "advertise") {
+      const r = await api(`/api/hosts/${encodeURIComponent(b.dataset.host)}/advertise`, {});
+      toast(tr(`Told ${nAgents(r.message.recipients.length)} that worked recently`, `已告诉 ${r.message.recipients.length} 个最近在工作的 Agent`));
+    } else if (a === "note-del") {
+      const n = (S.notes || []).find(x => x.id === b.dataset.id);
+      if (!confirm(tr("Delete this note?", "删除这条备注？") + `\n[${n ? n.label : ""}] ${n ? n.text : ""}`)) return;
+      await api(`/api/notes/${b.dataset.id}`, {delete: true});
+      toast(tr("Deleted", "已删除"));
+    } else if (a === "note-edit") {
+      const n = (S.notes || []).find(x => x.id === b.dataset.id);
+      if (n) openComposer({scope: n.scope, target: n.target, label: n.label, noteId: n.id, text: n.text}, b);
+      return;
+    } else if (a === "resolve") {
+      await api(`/api/alert/${b.dataset.id}/resolve`, {by: "web"});
+    }
+    await tick(true);
+    if (sheet) loadSheet();
+  } catch (err) { toast(err.message, true); }
+});
+
+/* ---------------- Settings drawer ---------------- */
+function openDrawer() {
+  if (!S) return;
+  buildSettings();
+  $("#drawer").classList.add("on"); $("#scrim").classList.add("on");
+  if (isOwner()) loadJoin();
+}
+function closeDrawer() { $("#drawer").classList.remove("on"); if (!sheet) $("#scrim").classList.remove("on"); }
+$("#btnSettings").onclick = openDrawer; $("#drClose").onclick = closeDrawer;
+$("#scrim").onclick = () => { if ($("#drawer").classList.contains("on")) closeDrawer(); else closeSheet(); };
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape") return;
+  if (pop) closePop(); else if ($("#drawer").classList.contains("on")) closeDrawer(); else if (sheet) closeSheet();
+});
+const inp = (name, val, type = "text", extra = "") => `<input name="${name}" type="${type}" value="${esc(val ?? "")}" ${extra}>`;
+const fld = (label, ctl, hint, wide) => `<label class="f${wide ? " w" : ""}">${label}${ctl}${hint ? `<small>${hint}</small>` : ""}</label>`;
+const ck = (name, val, label) => `<label class="f ck"><input type="checkbox" name="${name}" ${val ? "checked" : ""}>${label}</label>`;
+const opt = (v, cur, label) => `<option value="${v}"${cur === v ? " selected" : ""}>${label}</option>`;
+const ZH = "\u4E2D\u6587";
+function buildSettings() {
+  const own = isOwner(), dis = own ? "" : "disabled", save = tr("Save", "保存");
+  let html = own ? "" : `<p class="hint" style="margin-top:14px">${tr("You are logged in with the agent token: you can look but not change anything.", "你用 Agent token 登录，只能看不能改。")}</p>`;
+  const srv = S.lang === "zh" ? ZH : S.lang === "en" ? "English" : "—";
+  html += `<div class="fs"><div style="font-weight:700;margin-bottom:6px">${tr("Language / \u8BED\u8A00", "语言 / Language")}</div>
+    <div class="lang-sel"><select id="langSel">${opt("", LANG || "", tr(`Server default (${srv})`, `跟随服务器（${srv}）`))}${opt("en", LANG, "English")}${opt("zh", LANG, ZH)}</select></div>
+    <p class="hint" style="margin:8px 0 0">${own ? tr("Saved in this browser. As the owner, picking a language also makes it the server default, which agents and the command line use.", "保存在这个浏览器里。你是主人，选了语言也会设成服务器默认语言（Agent 和命令行用它）。")
+      : tr("Saved in this browser only.", "只保存在这个浏览器里。")}</p></div>`;
+  if (own) {
+    html += `<form class="fs" data-pool="1"><legend>${tr("Your name", "你的名字")}<span class="sp"></span><button class="btn primary sm" type="submit">${save}</button></legend>
+      <div class="fg">${fld(tr("Owner name", "主人名字"), inp("owner_name", S.owner_name || "", "text", `placeholder="${esc(tr("owner", "主人"))}" maxlength="40"`),
+        tr("Shown in the title bar and as the author of your notes and messages. Leave empty for “owner”.", "显示在标题栏，也作为你的备注和消息的署名。留空就显示“主人”。"), true)}</div></form>
+      <div class="fs" id="joinSec"><div style="font-weight:700;margin-bottom:4px;display:flex;align-items:center;gap:8px">${tr("Add machines", "添加机器")}<span style="flex:1"></span><button class="btn ghost sm" type="button" id="joinReload">${tr("Refresh", "刷新")}</button></div>
+        <p class="hint">${tr("Run the matching command on the new machine. The commands carry a token, so only paste them on machines you trust.", "在新机器上运行对应的命令。命令里带 token，只在你信任的机器上粘贴。")}</p>
+        <div id="joinBox">${joinHTML()}</div></div>`;
+  }
+  for (const oh of S.hosts.filter(h => h.owner)) {
+    const o = oh.owner;
+    html += `<form class="fs" data-host="${esc(oh.id)}"><fieldset style="padding:0;border:0;margin:0" ${dis}><legend>${tr(`${esc(alias(oh))}: lending and taking back`, `${esc(alias(oh))} 的借出与收回`)}<span class="sp"></span><button class="btn primary sm" type="submit">${save}</button></legend>
+      <p class="hint">${tr(`When “${MODE("auto")}” lends this desktop to agents and when it takes it back. Pressing “${MODE("owner")}” always takes it back.`, `“${MODE("auto")}”模式下什么时候借给 Agent、什么时候收回。手动点「${MODE("owner")}」时一定收回。`)}</p>
+      <div class="fg">
+      ${fld(tr("In auto mode, lend when", "自动模式何时借出"), `<select name="owner.lend_when">${opt("gpu", o.lend_when, tr("the owner isn't using the GPU (video, browsing and coding don't count)", "主人没在用 GPU 就借（看视频、上网、写代码都不影响）"))}${opt("idle", o.lend_when, tr("the owner has been away from the computer for a while", "离开电脑一段时间才借"))}</select>`, "", true)}
+      ${fld(tr("Away for (minutes)", "离开多久才借（分钟）"), inp("owner.idle_minutes", o.idle_minutes, "number", 'min="1" step="1"'), tr("only for “away from the computer”", "仅“离开电脑才借”时有效"))}
+      ${fld(tr("Cooldown after use (minutes)", "停用后冷却（分钟）"), inp("owner.game_cooldown_minutes", o.game_cooldown_minutes, "number", 'min="0" step="1"'), tr("wait this long after a game closes before lending again", "游戏关掉后等这么久再借出"))}
+      ${fld(tr("Heavy 3D threshold (%)", "重度 3D 阈值（%）"), inp("owner.game_util", o.game_util, "number", 'min="1" max="100"'), tr("any app above this 3D load for 15 s counts as owner use", "任何程序 3D 占用持续 15 秒超过它，就算主人在用"))}
+      ${fld(tr("Fullscreen threshold (%)", "全屏阈值（%）"), inp("owner.fullscreen_util", o.fullscreen_util, "number", 'min="1" max="100"'), tr("a fullscreen foreground app (not a browser) above this counts at once", "全屏前台程序（浏览器除外）超过它，立即算主人在用"))}
+      ${fld(tr("Take-back grace (seconds)", "收回宽限（秒）"), inp("owner.grace_seconds", o.grace_seconds, "number", 'min="0"'), tr("SIGTERM first, then force-kill after this long", "先 SIGTERM，等这么久再强制结束"))}
+      ${fld(tr("VRAM kept for Windows (GB)", "给 Windows 预留显存（GB）"), inp("owner.vram_reserve_gb", o.vram_reserve_gb, "number", 'min="0" step="0.5"'), tr("not given to agents while lent", "借出时这部分不分给 Agent"))}
+      ${fld(tr("Apps that count as owner use", "算主人在用的程序"), `<textarea name="owner.game_names" rows="2">${esc((o.game_names || []).join(", "))}</textarea>`, tr("process names, comma-separated (no .exe needed); taken back as soon as one runs", "进程名，逗号分隔（不用写 .exe）；一运行就收回"), true)}
+      ${fld(tr("Ignored apps", "忽略的程序"), `<textarea name="owner.ignore_names" rows="3">${esc((o.ignore_names || []).join(", "))}</textarea>`, tr("e.g. video players; their GPU use never counts as owner use", "看视频的播放器等；它们怎么用 GPU 都不算主人在用"), true)}
+      ${fld(tr("On take-back, WSL GPU processes not started through gpool", "收回时，没通过 gpool 启动的 WSL GPU 进程"), `<select name="owner.kill_unmanaged">
+          ${opt("agents", o.kill_unmanaged, tr("stop only those started by agents (recommended)", "只停 Agent 启动的（推荐）"))}
+          ${opt("all", o.kill_unmanaged, tr("stop all of them", "全部停掉"))}
+          ${opt("none", o.kill_unmanaged, tr("leave them alone", "都不动"))}</select>`,
+        tr("Started by an agent = the process environment has a Claude Code / Codex marker; things you run by hand in a terminal are not stopped. A process with GPOOL_PROTECT=1 is never stopped.", "Agent 启动 = 进程环境里有 Claude Code / Codex 标记；你在终端手动跑的不会被停。任何进程设了 GPOOL_PROTECT=1 都不会被停"), true)}
+      ${ck("owner.preempt_on_game", o.preempt_on_game, tr(`Take it back when the owner uses the GPU (also in “${MODE("lent")}” mode)`, `检测到主人在用 GPU 时收回（「${MODE("lent")}」模式也生效）`))}
+      ${ck("owner.preempt_when_active", o.preempt_when_active, tr("In “away” mode, take it back on any keyboard or mouse input", "“离开才借”模式下，一碰键鼠就收回"))}
+      </div></fieldset></form>`;
+  }
+  for (const h of S.hosts) {
+    const loc = h.kind === "local";
+    html += `<form class="fs" data-host="${esc(h.id)}"><fieldset style="padding:0;border:0;margin:0" ${dis}><legend>${esc(h.id)}<span class="muted small" style="font-weight:400">${esc(shortLabel(h))}</span><span class="sp"></span><button class="btn primary sm" type="submit">${save}</button></legend>
+      <div class="fg">
+      ${ck("enabled", h.enabled, tr("In the pool", "加入资源池"))}
+      ${fld(tr("Priority", "优先级"), inp("priority", h.priority, "number"), tr("lower numbers are used first", "数字小的先分配"))}
+      ${loc ? fld(tr("GPUs shared", "开放哪些卡"), inp("gpus_allowed", (h.gpus_allowed || []).join(","), "text", `placeholder="${esc(tr("all", "全部"))}"`), tr("e.g. 0 or 0,1; empty = all", "例如 0 或 0,1；留空 = 全部"))
+            : fld(tr("Max GPUs at once", "最多同时用几张"), inp("max_gpus", h.max_gpus ?? "", "number", `placeholder="${esc(tr("no limit", "不限"))}"`), tr("includes queued jobs; empty = no limit", "含排队中的作业；留空 = 不限"))}
+      ${loc ? fld(tr("Max hours per lease", "单次租约最长（小时）"), inp("max_lease_hours", h.max_lease_hours, "number"))
+            : fld(tr("Max hours per job", "单作业最长（小时）"), inp("max_hours", h.max_hours, "number"))}
+      ${loc ? fld(tr("Tell agents after it is free for (minutes)", "空着多久就告诉 Agent（分钟）"), inp("idle_notify_minutes", h.idle_notify_minutes ?? "", "number", `placeholder="${esc(tr("never", "不自动告诉"))}" min="5"`), tr("When the whole machine has been free this long, message the agents that worked recently (at most once every 3 hours per machine)", "整台机器空着超过这么久，自动发消息给最近在工作的 Agent（同一台 3 小时最多一次）"), true)
+            : fld(tr("Yield when these users queue", "这些人排队时让路"), inp("yield_to", (h.yield_to || []).join(", ")), tr("Slurm user names, comma-separated", "Slurm 用户名，逗号分隔"), true)}
+      ${loc ? ck("preemptible", h.preemptible, tr("The owner may take it back any time (resumable tasks only)", "主人随时可能收回（只放可续跑任务）")) : ""}
+      </div></fieldset></form>`;
+  }
+  html += `<div class="fs"><div style="font-weight:700;margin-bottom:4px">${tr("Where do I edit notes?", "备注在哪儿改？")}</div><p class="hint">${tr(`Right on the dashboard: “Broadcast” in the top bar, and the ${icn("note")} buttons next to machine names, on every GPU and every task. “Notes & messages” lets you edit and delete them.`,
+      `直接在面板上点：顶栏「广播」、机器名旁、每张卡、每个任务的 ${icn("note")} 按钮；「备注与消息」里能改和删。`)}</p></div>
+    <div class="fs"><div style="font-weight:700;margin-bottom:4px">${tr("This browser", "这个浏览器")}</div><p class="hint">${tr("You stay logged in through an HttpOnly cookie; bookmarking", "登录状态保存在 HttpOnly cookie 里，收藏夹存")} <code>${esc(location.origin)}/</code> ${tr("is enough.", "就行。")}</p>
+    <button class="btn" id="logout">${tr("Log out", "退出登录")}</button></div>`;
+  $("#drBody").innerHTML = html;
+  $("#drBody").querySelectorAll("form").forEach(f => f.addEventListener("submit", saveForm));
+  const lo = $("#logout"); if (lo) lo.onclick = async () => { await api("/api/logout", {}); location.reload(); };
+  const jr = $("#joinReload"); if (jr) jr.onclick = () => { JOIN = null; $("#joinBox").innerHTML = joinHTML(); loadJoin(true); };
+  const ls = $("#langSel");
+  if (ls) ls.onchange = async () => {
+    const v = ls.value;
+    if (v) localStorage.setItem("gpool_lang", v); else localStorage.removeItem("gpool_lang");
+    LANG = v || null;
+    if (v && isOwner()) {
+      try { await api("/api/pool", {lang: v}); S.lang = v; }
+      catch (err) { toast(tr("Couldn't save the server default: ", "没能保存服务器默认语言：") + err.message, true); }
+    }
+    CUR = effLang();
+    rerenderAll();
+  };
+}
+async function saveForm(e) {
+  e.preventDefault();
+  const f = e.target, host = f.dataset.host, body = {};
+  f.querySelectorAll("[name]").forEach(el => {
+    let v = el.type === "checkbox" ? el.checked : el.value;
+    if (el.name.endsWith("_names")) v = v.split(/[,\uFF0C;\n]+/).map(x => x.trim()).filter(Boolean);
+    body[el.name] = v;
+  });
+  try {
+    if (f.dataset.pool) { await api("/api/pool", {owner_name: (body.owner_name || "").trim()}); }
+    else await api(`/api/hosts/${encodeURIComponent(host)}/policy`, body);
+    toast(tr("Saved", "已保存"));
+    await tick(true);
+    buildSettings();
+  } catch (err) { toast(tr("Save failed: ", "保存失败：") + err.message, true); }
+}
+
+/* ---------------- Tooltip ---------------- */
+const tip = $("#tip");
+function showTip(el, x, y) {
+  tip.innerHTML = esc(el.dataset.tip).replace(/&lt;b&gt;(.*?)&lt;\/b&gt;/g, "<b>$1</b>").replace(/\n/g, "<br>");
+  tip.classList.add("on");
+  const r = tip.getBoundingClientRect();
+  let lx = x + 14, ly = y + 14;
+  if (lx + r.width > innerWidth - 8) lx = x - r.width - 14;
+  if (ly + r.height > innerHeight - 8) ly = y - r.height - 14;
+  tip.style.left = Math.max(8, lx) + "px"; tip.style.top = Math.max(8, ly) + "px";
+}
+document.addEventListener("mousemove", e => {
+  const el = e.target.closest && e.target.closest("[data-tip]");
+  if (el && el.dataset.tip) showTip(el, e.clientX, e.clientY); else tip.classList.remove("on");
+});
+document.addEventListener("touchstart", e => {
+  const el = e.target.closest && e.target.closest("[data-tip]");
+  if (el && el.dataset.tip) { const t = e.touches[0]; showTip(el, t.clientX, t.clientY); } else tip.classList.remove("on");
+}, {passive: true});
+let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => { if (S && H) { $("#tl")._h = null; renderTimeline(); } if (sheet) renderSheet(); }, 150); });
+
+/* Older versions kept the token in localStorage: move it to the cookie and delete it */
+(async () => {
+  const old = localStorage.gpool_token || localStorage.gpoolToken;
+  if (old) { try { await api("/api/login", {token: old}); } catch (e) {} delete localStorage.gpool_token; delete localStorage.gpoolToken; }
+  await tick(true);
+  route();
+})();
+setInterval(() => { if (S && !document.hidden) { renderKpis(); renderLeases(); } }, 30000);
+</script>
+</body>
+</html>

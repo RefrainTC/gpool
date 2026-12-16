@@ -1,0 +1,31 @@
+name: ci
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            python: "3.8"
+          - os: ubuntu-latest
+            python: "3.12"
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: compile
+        run: python -m py_compile gpool.py
+      - name: shell syntax
+        run: bash -n install.sh scripts/run-node.sh hooks/inbox-hook.sh
+      - name: tests
+        run: python -m unittest discover -s tests -v
+      - name: demo starts
+        run: |
+          python gpool.py demo --port 8650 &
+          for i in $(seq 30); do curl -sf http://127.0.0.1:8650/api/ping && break; sleep 0.5; done
+          GPOOL_URL=http://127.0.0.1:8650 GPOOL_TOKEN=demo python gpool.py status
+          GPOOL_URL=http://127.0.0.1:8650 GPOOL_TOKEN=demo python gpool.py guide | head -5

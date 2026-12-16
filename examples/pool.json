@@ -1,0 +1,100 @@
+{
+  "lang": "en",
+  "owner_name": "Alice",
+  "slurm_user": "alice",
+  "auto_add_nodes": true,
+  "notes": [],
+  "hosts": {
+    "ws": {
+      "kind": "local",
+      "label": "ws · 2× RTX 4090",
+      "ssh": "ws",
+      "aliases": [],
+      "hostnames": [
+        "ws"
+      ],
+      "enabled": true,
+      "priority": 1,
+      "gpus_allowed": null,
+      "preemptible": false,
+      "max_lease_hours": 72,
+      "notes": ""
+    },
+    "desktop": {
+      "kind": "local",
+      "label": "desktop · RTX 5090 (gaming PC)",
+      "ssh": "",
+      "aliases": [
+        "5090"
+      ],
+      "hostnames": [
+        "DESKTOP-ABC123"
+      ],
+      "enabled": true,
+      "priority": 2,
+      "gpus_allowed": null,
+      "preemptible": true,
+      "max_lease_hours": 24,
+      "notes": "",
+      "idle_notify_minutes": 30,
+      "owner": {
+        "mode": "auto",
+        "until": null,
+        "then": "auto",
+        "lend_when": "gpu",
+        "idle_minutes": 10,
+        "preempt_on_game": true,
+        "preempt_when_active": false,
+        "game_util": 30,
+        "fullscreen_util": 10,
+        "game_names": [],
+        "ignore_names": [
+          "potplayermini64",
+          "potplayermini",
+          "potplayer",
+          "vlc",
+          "mpv",
+          "mpc-hc64",
+          "mpc-be64",
+          "mpc-hc",
+          "mpc-be",
+          "wmplayer",
+          "video.ui",
+          "microsoft.media.player",
+          "kmplayer",
+          "smplayer",
+          "obs64",
+          "wallpaper_engine",
+          "lively"
+        ],
+        "game_cooldown_minutes": 5,
+        "grace_seconds": 20,
+        "vram_reserve_gb": 3,
+        "kill_unmanaged": "agents"
+      }
+    },
+    "cluster1": {
+      "kind": "slurm",
+      "label": "cluster1 · 8× A100 80GB",
+      "ssh": "cluster1",
+      "aliases": [],
+      "hostnames": [],
+      "enabled": true,
+      "priority": 5,
+      "gpus_total": 8,
+      "gpu_mem_gb": 80,
+      "gpu_name": "A100 80GB",
+      "max_gpus": 4,
+      "yield_to": [
+        "bob"
+      ],
+      "max_hours": 168,
+      "partition": "gpu",
+      "gpu_probe": "",
+      "disk_path": "",
+      "tz_hours": null,
+      "notes": "",
+      "gpus_per_node": 8
+    }
+  }
+}
