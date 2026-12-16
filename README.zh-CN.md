@@ -100,14 +100,15 @@ GPU 节点会自己加入，启动后几秒就出现在面板上。Slurm 需要�
 **Agent** 常用的就这几条：
 
 ```bash
-gpool status                                                # 谁在用什么（--json 给程序读）
-gpool run -g 1 --mem 12 -m "eval ckpt-3000" -- python eval.py   # 申请、运行、结束自动释放
-gpool run -g 1 --wait --requeue -m "train" -- python train.py   # 排队；被收回后从 checkpoint 自动重跑
-gpool run -g 1 --after L1a2b3c --key eval-3000 -- python eval.py  # 等另一个任务结束再开始；不会重复启动
-gpool wait L1a2b3c                                          # 阻塞等它结束，不用轮询
-gpool sbatch -g 2 --cd ~/proj -m "sweep" -- job.sh          # Slurm，按你的策略选集群
-gpool update --eta 2h -p "epoch 3/10" --metric loss=0.31    # 进度、预计结束时间、指标曲线
-gpool inbox / gpool reply <id> "..."                        # 看你的消息、回复你
+gpool status                                        # 谁在用什么（--json 给程序读）
+gpool run -g 1 -m "eval ckpt-3000" -- python eval.py  # 申请、运行、结束自动释放
+gpool run -g 1 --wait --requeue -- python train.py    # 排队；卡被收回后自动续跑
+gpool run -g 1 --after L1a2b3c -- python eval.py      # 等另一个任务结束再开始
+gpool run -g 1 --key eval-3000 -- python eval.py      # 重试安全：不会跑两份
+gpool wait L1a2b3c                                    # 阻塞等它结束，不用轮询
+gpool sbatch -g 2 --cd ~/proj -- job.sh               # Slurm，按你的策略选集群
+gpool update --eta 2h -p "epoch 3/10" --metric loss=0.31   # 进度和指标曲线
+gpool inbox / gpool reply <id> "..."                  # 看你的消息、回复你
 ```
 
 退出码：`3` 现在没有合适的卡（输出里逐台说明原因），`4` 连不上服务器，`5` 带同样 `--key` 的任务已在运行，`75` 卡被收回。[examples/](examples) 里有一个被收回后能续跑的训练循环，和一个先训练再评测的脚本。完整的 Agent 说明见 [AGENT_GUIDE.zh.md](AGENT_GUIDE.zh.md)。

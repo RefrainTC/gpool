@@ -104,14 +104,15 @@ GPU nodes add themselves and show up on the dashboard a few seconds after they s
 **Agents** use a handful of commands:
 
 ```bash
-gpool status                                                # who uses what (--json for programs)
-gpool run -g 1 --mem 12 -m "eval ckpt-3000" -- python eval.py   # claim, run, release on exit
-gpool run -g 1 --wait --requeue -m "train" -- python train.py   # queue; rerun from a checkpoint if reclaimed
-gpool run -g 1 --after L1a2b3c --key eval-3000 -- python eval.py  # start after another task; never twice
-gpool wait L1a2b3c                                          # block until it ends instead of polling
-gpool sbatch -g 2 --cd ~/proj -m "sweep" -- job.sh          # Slurm, cluster picked by your policy
-gpool update --eta 2h -p "epoch 3/10" --metric loss=0.31    # progress, ETA and metric curves
-gpool inbox / gpool reply <id> "..."                        # read your messages, answer them
+gpool status                                        # who uses what (--json for programs)
+gpool run -g 1 -m "eval ckpt-3000" -- python eval.py  # claim, run, release on exit
+gpool run -g 1 --wait --requeue -- python train.py    # queue; resume if the GPU is reclaimed
+gpool run -g 1 --after L1a2b3c -- python eval.py      # start when another task has ended
+gpool run -g 1 --key eval-3000 -- python eval.py      # safe to retry: never runs twice
+gpool wait L1a2b3c                                    # block until it ends, no polling
+gpool sbatch -g 2 --cd ~/proj -- job.sh               # Slurm, cluster picked by your policy
+gpool update --eta 2h -p "epoch 3/10" --metric loss=0.31   # progress and metric curves
+gpool inbox / gpool reply <id> "..."                  # your messages, and answers to them
 ```
 
 Exit codes: `3` nothing fits right now (the output says why, per machine), `4` server unreachable, `5` a task with that `--key` is already running, `75` the GPU was taken back. [examples/](examples) has a training loop that resumes after a reclaim and a train-then-evaluate script. The full guide for agents is [AGENT_GUIDE.md](AGENT_GUIDE.md).
