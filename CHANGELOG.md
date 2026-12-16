@@ -22,6 +22,7 @@ All notable changes to gpool. The format follows [Keep a Changelog](https://keep
 
 ### Fixed
 
+- Slurm clusters are polled in parallel. One that hangs (a VPN that dropped, a slow login node) used to delay every cluster after it by up to 25 seconds per round.
 - The demo's gaming PC showed a VRAM budget that left out its own task's memory.
 - `install.sh` claimed it installed the Claude Code skill and hook when it found only Codex.
 - docs/slurm.md said only the server needs ssh to a cluster. `gpool sbatch` submits from the machine it runs on, so that machine needs it too.

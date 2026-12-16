@@ -326,6 +326,26 @@ class PoolTest(PoolBase):
         sv = p.slurm_view("cluster2")
         self.assertEqual((sv["my_gpus"], list(sv["users"])), (0, ["alice (shared)"]))
 
+    def test_slurm_poll_parallel(self):
+        """A cluster that hangs (VPN down) must not hold up the others."""
+        p = self.pool
+        def fake(h, timeout=25):
+            if h["ssh"] == "cluster1":
+                time.sleep(1.0)
+                raise RuntimeError("ssh: connect timed out")
+            return {"gpus": [], "jobs": [], "node_state": "idle", "sys_raw": {}, "tz": 4}
+        old = gpool.poll_slurm_host
+        gpool.poll_slurm_host = fake
+        try:
+            t0 = time.time()
+            gpool.slurm_poll_once(p)
+            dt = time.time() - t0
+        finally:
+            gpool.poll_slurm_host = old
+        self.assertLess(dt, 1.8)
+        self.assertFalse(p.slurm["cluster1"]["ok"])
+        self.assertTrue(p.slurm["cluster2"]["ok"])
+
     def test_policy_update_and_persist(self):
         p = self.pool
         r = p.set_policy("cluster2", {"max_gpus": "", "yield_to": "bob, carol", "notes": "free for all at night"})

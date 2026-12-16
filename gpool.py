@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import concurrent.futures
 import getpass
 import hashlib
 import hmac
@@ -2703,51 +2704,68 @@ def parse_remote_sys(txt):
     return out
 
 
+def _poll_one(item):
+    hid, h = item
+    try:
+        return hid, h, poll_slurm_host(h), None
+    except Exception as e:
+        return hid, h, None, e
+
+
 def slurm_loop(pool: Pool, stop: threading.Event):
     while not stop.is_set():
-        for hid, h in list(pool.hosts.items()):
-            if h.get("kind") != "slurm" or not h.get("enabled", True):
-                continue
-            try:
-                data = poll_slurm_host(h)
-                with pool.lock:
-                    if hid not in pool.hosts:
-                        continue
-                    prev = pool.slurm.get(hid) or {}
-                    if prev and not prev.get("ok"):
-                        pool.event("node", tr(f"{hid} Slurm status is back", f"{hid} Slurm 状态恢复"), host=hid)
-                    sy = data.pop("sys_raw", {}) or {}
-                    ticks = sy.pop("cpu_ticks", None)
-                    pt = (prev.get("sys") or {}).get("_ticks")
-                    if ticks and pt and len(ticks) >= 5:
-                        idle = (ticks[3] + ticks[4]) - (pt[3] + pt[4])
-                        tot = sum(ticks[:8]) - sum(pt[:8])
-                        if tot > 0:
-                            sy["cpu"] = round(100 * (1 - idle / tot), 1)
-                    sy["_ticks"] = ticks
-                    t = now()
-                    pool.slurm[hid] = {"ts": t, "ok": True, "err": None, "sys": sy, **data}
-                    if not h.get("gpu_name"):
-                        model = next((g.get("model") for g in data.get("gpus", []) if g.get("model")), None)
-                        if model:
-                            h["gpu_name"] = model
-                    for g in data.get("gpus", []):
-                        pool.live.setdefault(f"{hid}/{g['index']}", collections.deque(maxlen=LIVE_KEEP)).append(
-                            [t, g.get("util"), g.get("mem_used"), g.get("temp"), g.get("power")])
-                    if sy.get("mem_total"):
-                        pool.host_live.setdefault(hid, collections.deque(maxlen=LIVE_KEEP)).append(
-                            [t, sy.get("cpu"), sy.get("mem_used"), sy.get("mem_total"), (sy.get("load") or [None])[0]])
-            except Exception as e:
-                with pool.lock:
-                    prev = pool.slurm.get(hid) or {}
-                    if prev.get("ok", True):
-                        pool.event("node", tr(f"{hid}: cannot get Slurm status: {e}", f"{hid} Slurm 状态获取失败：{e}"), host=hid)
-                    pool.slurm[hid] = {**prev, "ok": False, "err": str(e)[:200], "err_ts": now()}
+        slurm_poll_once(pool)
         try:
             pool.housekeep()
         except Exception:
             traceback.print_exc()
         stop.wait(SLURM_POLL)
+
+
+def slurm_poll_once(pool: Pool):
+    """Poll every cluster at the same time, so one that hangs (VPN down, slow login node) can't delay the rest."""
+    todo = [(hid, h) for hid, h in list(pool.hosts.items()) if h.get("kind") == "slurm" and h.get("enabled", True)]
+    polled = []
+    if todo:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(todo)) as ex:
+            polled = list(ex.map(_poll_one, todo))
+    for hid, h, data, err in polled:
+        try:
+            if err is not None:
+                raise err
+            with pool.lock:
+                if hid not in pool.hosts:
+                    continue
+                prev = pool.slurm.get(hid) or {}
+                if prev and not prev.get("ok"):
+                    pool.event("node", tr(f"{hid} Slurm status is back", f"{hid} Slurm 状态恢复"), host=hid)
+                sy = data.pop("sys_raw", {}) or {}
+                ticks = sy.pop("cpu_ticks", None)
+                pt = (prev.get("sys") or {}).get("_ticks")
+                if ticks and pt and len(ticks) >= 5:
+                    idle = (ticks[3] + ticks[4]) - (pt[3] + pt[4])
+                    tot = sum(ticks[:8]) - sum(pt[:8])
+                    if tot > 0:
+                        sy["cpu"] = round(100 * (1 - idle / tot), 1)
+                sy["_ticks"] = ticks
+                t = now()
+                pool.slurm[hid] = {"ts": t, "ok": True, "err": None, "sys": sy, **data}
+                if not h.get("gpu_name"):
+                    model = next((g.get("model") for g in data.get("gpus", []) if g.get("model")), None)
+                    if model:
+                        h["gpu_name"] = model
+                for g in data.get("gpus", []):
+                    pool.live.setdefault(f"{hid}/{g['index']}", collections.deque(maxlen=LIVE_KEEP)).append(
+                        [t, g.get("util"), g.get("mem_used"), g.get("temp"), g.get("power")])
+                if sy.get("mem_total"):
+                    pool.host_live.setdefault(hid, collections.deque(maxlen=LIVE_KEEP)).append(
+                        [t, sy.get("cpu"), sy.get("mem_used"), sy.get("mem_total"), (sy.get("load") or [None])[0]])
+        except Exception as e:
+            with pool.lock:
+                prev = pool.slurm.get(hid) or {}
+                if prev.get("ok", True):
+                    pool.event("node", tr(f"{hid}: cannot get Slurm status: {e}", f"{hid} Slurm 状态获取失败：{e}"), host=hid)
+                pool.slurm[hid] = {**prev, "ok": False, "err": str(e)[:200], "err_ts": now()}
 
 
 def housekeep_loop(pool: Pool, stop: threading.Event):
