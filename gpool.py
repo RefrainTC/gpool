@@ -505,6 +505,9 @@ class Pool:
         for h in conf.get("hosts", {}).values():
             for k, v in HOST_DEFAULTS.get(h.get("kind"), {}).items():
                 h.setdefault(k, json.loads(json.dumps(v)))
+            if h.get("kind") == "slurm" and not h.get("gpu_name") and guess_gpu_name(h.get("label")):
+                h["gpu_name"] = guess_gpu_name(h.get("label"))
+                migrated = True
             if "owner" in h:
                 oc = h["owner"]
                 if isinstance(oc.get("kill_unmanaged"), bool):   # older versions used a boolean
@@ -2264,6 +2267,8 @@ class Pool:
                     if body.get(k) not in (None, ""):
                         opts[k] = typ(body[k])
                 h = new_host(hid, kind, lend=coerce(bool, body.get("lend") or False), **opts)
+                if kind == "slurm" and not h.get("gpu_name"):
+                    h["gpu_name"] = guess_gpu_name(h.get("label"))
             except (ValueError, TypeError) as e:
                 return {"ok": False, "error": str(e)}
             if kind == "local" and not h["hostnames"]:
@@ -2536,6 +2541,15 @@ def slurm_script(h: dict) -> str:
             f"sinfo -h{pf} -o '%T' | head -1; echo '@@SYS'; cat /proc/loadavg; head -1 /proc/stat; "
             "grep -E '^(MemTotal|MemAvailable|SwapTotal|SwapFree):' /proc/meminfo; nproc; cut -d' ' -f1 /proc/uptime; "
             f"df -Pk {disk} 2>/dev/null | tail -1; echo '@@TZ'; date +%z")
+
+
+GPU_NAME_RE = re.compile(r"\b((?:RTX|GTX|TITAN|Quadro|Tesla)\s?(?:PRO\s?)?[A-Z]?\d{3,4}(?:\s?(?:Ti|SUPER))?|[ABHL]\d{2,3}[A-Z]?|L40S?|MI\d{3}X?)\b", re.I)
+
+
+def guess_gpu_name(label):
+    """'cluster1 · 4× RTX 4090 24GB' -> 'RTX 4090' (for Slurm hosts whose probe doesn't report the model)."""
+    m = GPU_NAME_RE.search(label or "")
+    return m.group(1) if m else ""
 
 
 def parse_gpu_lines(txt):

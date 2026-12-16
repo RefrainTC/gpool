@@ -783,6 +783,12 @@ class ParseTest(unittest.TestCase):
         self.assertIn("squeue -h -p gpu", sc)
         self.assertIn("/scratch", sc)
 
+    def test_guess_gpu_name(self):
+        self.assertEqual(gpool.guess_gpu_name("cluster1 · 4× RTX 4090 24GB (Slurm)"), "RTX 4090")
+        self.assertEqual(gpool.guess_gpu_name("big · 8× A100 80GB"), "A100")
+        self.assertEqual(gpool.guess_gpu_name("lab-01 · 2× RTX 3090 Ti"), "RTX 3090 Ti")
+        self.assertEqual(gpool.guess_gpu_name("no model here"), "")
+
     def test_tr(self):
         old = gpool.LANG
         try:
