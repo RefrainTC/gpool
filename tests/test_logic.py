@@ -147,6 +147,7 @@ class PoolBase(unittest.TestCase):
         d = Path(self.tmp.name)
         self.pool = make_pool(d)
         p = self.pool
+        p.boot = 0   # pretend the server has been up for a long time (idle checks count from server start)
         p.node_report_in(native_report("ws", [gpu(0), gpu(1)]))
         p.node_report_in({"host": "desktop", "hostname": "DESKTOP-1",
                           "gpus": [gpu(0, used=4400, total=32607, name="RTX 5090")],
@@ -644,6 +645,25 @@ class FeatureTest(PoolBase):
         self.assertIn(l["id"], got[0]["text"])
         p.check_idle(t + 60)
         self.assertEqual(p.inbox("ag", "A")["messages"], [])   # not repeated right away
+
+    def test_restart_does_not_make_leases_idle(self):
+        p = self.pool
+        l = p.claim(self.req(hosts=["ws"], holder="ag", session="A"))["lease"]
+        p.leases[l["id"]]["created"] -= 3600       # an hour-old lease, but the server just restarted:
+        p.boot = time.time()                        # it hasn't seen the GPU's activity, so it must not judge
+        self.assertFalse(p.lease_public(p.leases[l["id"]])["idle_warn"])
+        p.check_idle(time.time())
+        self.assertEqual(p.inbox("ag", "A")["messages"], [])
+        p.check_idle(p.boot + gpool.IDLE_WARN + 60)   # 20+ minutes of observed idleness: now it may
+        self.assertEqual(len(p.inbox("ag", "A")["messages"]), 1)
+
+    def test_stale_idle_message_not_delivered(self):
+        p = self.pool
+        l = p.claim(self.req(hosts=["ws"], holder="ag", session="A"))["lease"]
+        p.leases[l["id"]]["created"] -= gpool.IDLE_WARN + 60
+        p.check_idle(time.time())
+        p.release(l["id"], {"reason": "exited(0)", "exit_code": 0})
+        self.assertEqual(p.inbox("ag", "A")["messages"], [])   # the lease ended before the agent looked
 
     def test_lease_succeeded(self):
         ok = gpool.lease_succeeded

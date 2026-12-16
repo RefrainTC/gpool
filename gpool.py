@@ -468,7 +468,8 @@ class Pool:
         self.node_online: dict = {}
         self.events = collections.deque(maxlen=400)
         self.alerts: dict = {}     # id -> {id, key, msg, by, host, ts, auto}
-        self.gpu_active: dict = {} # (host, idx) -> last time util was >= 5%
+        self.gpu_active: dict = {} # (host, idx) -> last time util was >= 5%; in memory only, so idle time
+        self.boot = now()          # is counted from server start at most (a restart must not make every lease look idle)
         self.offline_since: dict = {}
         self.history: dict = {}    # "host/idx" -> [[ts, util, mem_used, mem_total, label, temp, power], ...]
         self.hist_meta: dict = {}  # "host/idx" -> {"host", "index", "name"}
@@ -878,7 +879,7 @@ class Pool:
             if j:
                 g["end_ts"] = j.get("end_ts")
                 g["name"] = j.get("name")   # the job name (the UI shows it on the tile)
-                last = max(j.get("start_ts") or 0, self.gpu_active.get((host, g["index"], g.get("job")), 0))
+                last = max(j.get("start_ts") or 0, self.boot, self.gpu_active.get((host, g["index"], g.get("job")), 0))
                 g["idle_for"] = (t - last) if last else None
                 g["idle_warn"] = bool(g["idle_for"] and g["idle_for"] > IDLE_WARN and j["user"] == me)
             g["gpu_name"] = h.get("gpu_name") or "GPU"
@@ -1133,7 +1134,7 @@ class Pool:
         if l["kind"] != "local" or l["status"] not in ("active",):
             return None
         t = t or now()
-        last = max([l["created"]] + [self.gpu_active.get((l["host"], i), 0) for i in l.get("gpus") or []])
+        last = max([l["created"], self.boot] + [self.gpu_active.get((l["host"], i), 0) for i in l.get("gpus") or []])
         return t - last
 
     def lease_public(self, l, full=False):
@@ -1749,6 +1750,9 @@ class Pool:
         with self.lock:
             out = []
             for m in self.messages:
+                if m.get("by") == "gpool" and m["scope"] == "lease" and \
+                        (self.leases.get(m["target"]) or {}).get("status") not in ACTIVE:
+                    continue   # an automatic note about a lease that has ended since: stale, don't deliver
                 for r in m["recipients"]:
                     if r["key"] in m["delivered"]:
                         continue
