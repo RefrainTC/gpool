@@ -523,6 +523,31 @@ def find_ccusage():
     return ([exe] if exe else None), path
 
 
+def claude_dirs(home=None, win_users=Path("/mnt/c/Users")):
+    """Every Claude Code data directory of this machine: ~/.claude, the ones for other accounts (~/.claude-work), and inside
+    WSL also those of the Windows side. "claude_dirs" in client.json replaces the list. ccusage counts a message once even
+    if two directories hold it."""
+    conf = load_client_conf().get("claude_dirs")
+    if conf:
+        return [str(Path(p).expanduser()) for p in ([conf] if isinstance(conf, str) else conf)]
+    home = home or Path.home()
+    cand = [Path(p).expanduser() for p in os.environ.get("CLAUDE_CONFIG_DIR", "").split(",") if p.strip()]
+    cand += [home / ".claude", home / ".config/claude"] + sorted(home.glob(".claude-*"))
+    if is_wsl():
+        cand += sorted(win_users.glob("*/.claude"))
+    out, seen = [], set()
+    for d in cand:
+        try:
+            real = (d / "projects").resolve()
+            if real in seen or not real.is_dir() or "," in str(d):
+                continue
+        except OSError:   # another Windows user's directory
+            continue
+        seen.add(real)
+        out.append(str(d))
+    return out
+
+
 def parse_ccusage(d):
     """`ccusage claude daily --json --breakdown` → {day: {model: {in, out, cw, cr, cost[, unpriced]}}}"""
     days = {}
@@ -549,10 +574,13 @@ def collect_usage(since_days=None, timeout=300):
     args = ["daily", "--json", "--breakdown"]
     if since_days:
         args += ["--since", time.strftime("%Y%m%d", time.localtime(now() - since_days * 86400))]
-    err = ""
+    err, env = "", dict(os.environ, PATH=path, NO_COLOR="1")
+    dirs = claude_dirs()
+    if dirs:
+        env["CLAUDE_CONFIG_DIR"] = ",".join(dirs)
     for pre in (["claude"], []):   # ccusage 18 and older has no `claude` subcommand (it only knows Claude Code)
         r = subprocess.run(cmd + pre + args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                           timeout=timeout, env=dict(os.environ, PATH=path, NO_COLOR="1"),
+                           timeout=timeout, env=env,
                            preexec_fn=(lambda: os.nice(10)) if hasattr(os, "nice") else None)
         if r.returncode == 0:
             try:
@@ -4579,7 +4607,7 @@ def cmd_host(args):
                 "gpu_name": args.gpu_name, "partition": args.partition, "aliases": args.alias,
                 "hostnames": args.hostname, "max_gpus": args.max_gpus, "yield_to": args.yield_to, "lend": args.lend,
                 "slurm_user": args.slurm_user, "shared_account": args.shared_account, "sbatch_args": args.sbatch_args}
-        r = c.post("/api/hosts", {k: v for k, v in body.items() if v not in (None, [], False)}, owner=True)
+        r = c.post("/api/hosts", {k: v for k, v in body.items() if v is not None and v is not False and v != []}, owner=True)
         if not r.get("ok"):
             raise SystemExit(f"gpool host add: {r.get('error')}")
         print(tr(f"added {r['host']}", f"已添加 {r['host']}"))

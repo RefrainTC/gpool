@@ -175,7 +175,7 @@ details.apps[open] summary::before{transform:rotate(90deg)}
 .host-h h3.clk:hover{color:var(--accent-ink)}
 .host-h .sp{flex:1}
 .host-p{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 2px}
-.chip{font-size:12.5px;border:1px solid var(--border);border-radius:6px;padding:1px 7px;color:var(--ink2);white-space:nowrap}
+.chip{font-size:12.5px;border:1px solid var(--border);border-radius:6px;padding:1px 7px;color:var(--ink2);max-width:100%;overflow-wrap:anywhere}
 .gpus{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,262px),1fr));gap:10px;margin-top:12px}
 .gpu{border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:var(--surface);min-width:0;cursor:pointer;transition:border-color .12s,background .12s}
 .gpu:hover{border-color:var(--accent);background:var(--sunken)}
@@ -600,7 +600,9 @@ const ago = ts => ts ? tr(dur(now() - ts) + " ago", dur(now() - ts) + "前") : "
 const gb = mb => mb == null ? "—" : (mb / 1024).toFixed(mb >= 10240 ? 0 : 1);
 const fx = (v, d = 0) => v == null || isNaN(v) ? "—" : (+v).toFixed(d);
 const list = a => a.join(tr(", ", "、"));
-function setHTML(el, html) { if (el && el._h !== html) { el.innerHTML = html; el._h = html; } }
+function setHTML(el, html) { if (el && el._h !== html) { el.innerHTML = html; el._h = html; trimFolds(el); } }
+/* No "more" button where the whole text is already visible */
+function trimFolds(el) { el.querySelectorAll(".clamp + .fold").forEach(b => { const c = b.previousElementSibling; b.classList.toggle("hide", c.clientHeight > 0 && c.scrollHeight <= c.clientHeight + 1); }); }
 function toast(msg, err) {
   const d = document.createElement("div");
   d.className = "tst" + (err ? " err" : "");
@@ -731,7 +733,7 @@ function toggleFold(k) {
 }
 const foldBtn = (k, more, less) => `<button class="fold" data-act="fold" data-k="${esc(k)}" aria-expanded="${OPEN.has(k)}">${OPEN.has(k) ? less || tr("Show less", "收起") : more}</button>`;
 /* Long text shows two lines until opened. A Chinese character counts as two. */
-const isLong = t => String(t).replace(/[^\x00-\xff]/g, "xx").length > 150 || String(t).split("\n").length > 2;
+const isLong = t => String(t).replace(/[^\x00-\xff]/g, "xx").length > 100 || String(t).split("\n").length > 2;
 function longText(k, text, lead = "") {
   const br = esc(text).replace(/\n/g, "<br>");
   return isLong(text) ? `<div class="${OPEN.has(k) ? "" : "clamp"}">${lead}${br}</div>${foldBtn(k, tr("more", "展开"), tr("less", "收起"))}` : lead + br;
@@ -892,6 +894,7 @@ function renderKpis() {
   let tot = 0, free = 0;
   const parts = [];
   for (const h of S.hosts) {
+    if (h.max_gpus === 0) continue;   // watched only: none of its GPUs can be had through gpool
     if (h.kind === "local") {
       const g = h.gpus || [];
       const f = h.online ? g.filter(x => x.state === "free" && (!h.owner_state || h.owner_state.accept)).length : 0;
@@ -1031,7 +1034,8 @@ function renderHosts() {
             `${g.user} 的作业 ${g.job}${j ? " · " + j.name : ""}${g.end_ts ? "\n按时限最晚 " + clock(g.end_ts) + " 结束" : ""}`))}"><span class="sw cx"></span><span class="t">${esc(g.user)} · ${esc(j ? j.name : "job " + g.job)}</span><span class="r">${g.end_ts ? tr("by ", "最晚 ") + clock(g.end_ts) : ""}</span></div>`;
         } else status = st("good", tr("free", "空闲"));
         return gpuTile({...h, online: !!s}, {...g, name: h.gpu_name || "GPU"}, {status, who});
-      }).join("") || `<div class="empty">${esc(h.slurm_error || tr("No Slurm status yet", "还没拿到 Slurm 状态"))}</div>`;
+      }).join("") || `<div class="empty">${s ? tr(`${s.idle} of ${s.total} GPUs free · ${s.alloc} in use · ${s.pending} GPUs queued`, `空闲 ${s.idle} / ${s.total} 张 · 在用 ${s.alloc} 张 · 排队 ${s.pending} 张`)
+        : esc(h.slurm_error || tr("No Slurm status yet", "还没拿到 Slurm 状态"))}</div>`;
     }
     if (!h.enabled) chips.unshift(tr("disabled", "已停用"));
     const ns = notesOf("host", h.id);
@@ -2000,7 +2004,7 @@ document.addEventListener("touchstart", e => {
   const el = e.target.closest && e.target.closest("[data-tip]");
   if (el && el.dataset.tip) { const t = e.touches[0]; showTip(el, t.clientX, t.clientY); } else tip.classList.remove("on");
 }, {passive: true});
-let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => { if (S && H) { $("#tl")._h = null; renderTimeline(); } renderUsage(); if (sheet) renderSheet(); }, 150); });
+let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => { trimFolds(document); if (S && H) { $("#tl")._h = null; renderTimeline(); } renderUsage(); if (sheet) renderSheet(); }, 150); });
 
 /* Older versions kept the token in localStorage: move it to the cookie and delete it */
 (async () => {

@@ -1,4 +1,6 @@
 """gpool core logic tests: python3 -m unittest discover -s tests"""
+import contextlib
+import io
 import json
 import os
 import sys
@@ -749,6 +751,24 @@ class FeatureTest(PoolBase):
             gpool.wait_leases(FakeClient(), [a, b], need_ok=True, quiet=True)
 
 
+class HostAddTest(PoolBase):
+    def test_max_gpus_zero_means_watch_only(self):
+        pool, client = self.pool, gpool.Client
+
+        class FakeClient:
+            def post(_, path, body, owner=False):
+                return pool.add_host(body)
+        gpool.Client = FakeClient
+        argv = sys.argv
+        try:
+            sys.argv = ["gpool", "host", "add", "big", "--slurm", "--max-gpus", "0", "--sbatch-args=--qos=x", "--as-owner"]
+            with contextlib.redirect_stdout(io.StringIO()):
+                gpool.main()
+        finally:
+            gpool.Client, sys.argv = client, argv
+        self.assertEqual((pool.hosts["big"]["max_gpus"], pool.hosts["big"]["sbatch_args"]), (0, "--qos=x"))
+
+
 class YamlTest(unittest.TestCase):
     def test_round_trip(self):
         data = {"revision": "0123456789ab", "a": None, "t": True, "n": 1.5, "i": -3, "empty": {}, "l": [], "words": ["yes", "null", "12", "1e5", "a, b", "#x"],
@@ -880,6 +900,25 @@ class UsageTest(PoolBase):
         d = gpool.parse_ccusage({"daily": [{"date": "2030-01-02", "modelBreakdowns": [row, dict(row, modelName="m2", cost=0)]}, {"date": "bad"}]})
         self.assertEqual(d, {"2030-01-02": {"m1": {"in": 1, "out": 2, "cw": 3, "cr": 4, "cost": 0.5},
                                             "m2": {"in": 1, "out": 2, "cw": 3, "cr": 4, "cost": 0, "unpriced": True}}})
+
+    def test_claude_dirs(self):
+        home, users = Path(self.tmp.name) / "home", Path(self.tmp.name) / "Users"
+        for d in (home / ".claude/projects", home / ".claude-work/projects", home / ".claude-empty", users / "alice/.claude/projects"):
+            d.mkdir(parents=True)
+        (home / ".claude-link").mkdir()
+        (home / ".claude-link/projects").symlink_to(home / ".claude/projects")   # two accounts, one history: count it once
+        conf, wsl, env = gpool.load_client_conf, gpool.is_wsl, os.environ.pop("CLAUDE_CONFIG_DIR", None)
+        try:
+            gpool.load_client_conf, gpool.is_wsl = lambda: {}, lambda: False
+            self.assertEqual(gpool.claude_dirs(home, users), [str(home / ".claude"), str(home / ".claude-work")])
+            gpool.is_wsl = lambda: True   # the Windows side counts too
+            self.assertEqual(gpool.claude_dirs(home, users)[2:], [str(users / "alice/.claude")])
+            gpool.load_client_conf = lambda: {"claude_dirs": ["/x"]}
+            self.assertEqual(gpool.claude_dirs(home, users), ["/x"])
+        finally:
+            gpool.load_client_conf, gpool.is_wsl = conf, wsl
+            if env is not None:
+                os.environ["CLAUDE_CONFIG_DIR"] = env
 
     def test_combined_and_per_machine(self):
         self.assertTrue(self.push("ws", {self.day(): {"m1": (10, 1.0)}, self.day(3): {"m1": (5, 0.5), "m2": (1, 9.0)}, self.day(50): {"m1": (7, 7.0)}})["ok"])

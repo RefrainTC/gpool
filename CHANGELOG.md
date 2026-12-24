@@ -6,7 +6,7 @@ All notable changes to gpool. The format follows [Keep a Changelog](https://keep
 
 ### Added
 
-- Claude Code usage of all your machines: with `usage_minutes` set, every node reports what its own ccusage says, and the dashboard and `gpool usage` show the total and each machine (cost, tokens, per day, per model). `gpool usage push` reports from a machine without a node.
+- Claude Code usage of all your machines: with `usage_minutes` set, every node reports what its own ccusage says, and the dashboard and `gpool usage` show the total and each machine (cost, tokens, per day, per model). All Claude Code directories of a machine count, including the Windows side of a WSL node. `gpool usage push` reports from a machine without a node.
 - `gpool config export` and `gpool config apply`: pool settings, machine policies and notes as one YAML file, for agents and for git. `--dry-run` prints the changes; a file older than the current settings is refused.
 - Settings for how long messages are kept: `keep_messages_days` and `keep_auto_messages_hours`. Messages can be deleted on the dashboard.
 - Per-cluster Slurm settings for group accounts: `slurm_user` (your name on that cluster, when it differs from the pool's), `shared_account` (several people submit as one user; only the jobs gpool submitted count as yours for `max_gpus` and on the dashboard, and agents are told to touch only their own job ids) and `sbatch_args` (added to every `gpool sbatch` there, e.g. `--qos=...`). `gpool host add` takes `--slurm-user`, `--shared-account` and `--sbatch-args`.
@@ -25,6 +25,8 @@ All notable changes to gpool. The format follows [Keep a Changelog](https://keep
 
 ### Fixed
 
+- `gpool host add --max-gpus 0` (a cluster to watch, never to submit to) was taken as "no limit".
+- A big cluster without per-GPU data shows its totals instead of "No Slurm status yet", and a long list of queued users no longer sticks out of the card.
 - Slurm clusters are polled in parallel. One that hangs (a VPN that dropped, a slow login node) used to delay every cluster after it by up to 25 seconds per round.
 - The demo's gaming PC showed a VRAM budget that left out its own task's memory.
 - `install.sh` claimed it installed the Claude Code skill and hook when it found only Codex.

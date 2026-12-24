@@ -16,7 +16,7 @@ On a group account that several people share, tell gpool your name there and tha
 
 ```bash
 gpool host add cluster2 --slurm --ssh cluster2 --gpus 64 --gpus-per-node 8 --gpu-mem 64 --partition gpu \
-    --slurm-user lab --shared-account --sbatch-args "--qos=labqos" --max-gpus 8 --as-owner
+    --slurm-user lab --shared-account --sbatch-args=--qos=labqos --max-gpus 8 --as-owner
 ```
 
 Each cluster is polled every 30 s with one ssh call that runs:

@@ -108,7 +108,7 @@ gpool host rm box2                                    # ends its leases and forg
 | `gpus_per_node` | `gpus_total` | Largest job (in GPUs) that fits on one node. |
 | `gpu_mem_gb` | 24 | VRAM per GPU, for `--mem` checks (0 = don't check). |
 | `gpu_name` | detected | GPU model shown on the dashboard. |
-| `max_gpus` | `null` | Your running + pending GPUs there may not exceed this. |
+| `max_gpus` | `null` | Your running + pending GPUs there may not exceed this. `0` = watch only: the cluster is on the dashboard, but gpool never submits to it. |
 | `yield_to` | `[]` | Don't submit while any of these users has jobs pending. |
 | `max_hours` | 168 | Longest `--hours` accepted. |
 | `partition` | `""` | Watch only this partition and submit to it. |
@@ -142,6 +142,7 @@ gpool usage forget --host laptop --as-owner   # delete a machine's records
 ```
 
 - ccusage must be installed on each machine (`npm install -g ccusage`). gpool looks in `PATH` and the usual npm, nvm, bun and Homebrew places. If it's elsewhere, set `"ccusage": "/path/to/ccusage"` in that machine's `client.json`. gpool never downloads it.
+- All Claude Code directories of a machine are counted: `~/.claude`, those of other accounts (`~/.claude-*`), and from WSL also the Windows side (`C:\Users\*\.claude`). To choose them yourself, set `"claude_dirs": ["~/.claude"]` in `client.json`.
 - Only totals per day and model leave the machine: token counts and cost. No conversations, no project names.
 - Claude Code deletes old transcripts. gpool keeps what was already reported, so the history outlives them.
 - Costs are what the API would charge, as ccusage estimates it, not your subscription bill. Models it has no price for count as $0 and are marked `*`.
