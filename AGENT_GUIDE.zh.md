@@ -119,5 +119,7 @@ if os.environ.get("GPOOL_LEASE"):
 - 每次都用 `-m` 写清楚用途，`--hours` 写预计时长。所有人（包括主人）都看得到。
 - **主人的备注和消息就是规则**（见上）。
 - `gpool mark`、`policy`、`host`、`config`、`join`、`note`、`tell`、`queue --top/--up/--down/--rm`、`stop`、`advertise`、`login-link`、`password` 是主人的命令。除非主人明确要求，Agent 不要用；要用时加 `--as-owner`。
+- 主人让你改设置、策略或备注时：`gpool config export pool.yaml`，改文件，把 `gpool config apply pool.yaml --dry-run` 的输出给主人看，再运行 `gpool config apply pool.yaml --as-owner`。如果提示导出之后设置又被改过，就重新导出，不要用 `--force`。
+- `gpool usage` 查看所有机器的 Claude Code 用量（脚本用 `--json`）。
 - 不要绕过 gpool 在池里的卡上起任务。没登记的进程在面板上标成"未登记"，并且算作占用。
 - 连不上服务器（退出码 4）：重试一次 `gpool status`，还不行就告诉你的用户，不要绕过资源池直接抢卡。

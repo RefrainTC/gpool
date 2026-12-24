@@ -119,5 +119,7 @@ gpool also sends two kinds of automatic messages to keep GPUs busy:
 - Always say what the GPUs are for with `-m`, and how long with `--hours`. Everyone, the owner included, sees it.
 - **The owner's notes and messages are rules**, see above.
 - `gpool mark`, `policy`, `host`, `config`, `join`, `note`, `tell`, `queue --top/--up/--down/--rm`, `stop`, `advertise`, `login-link` and `password` are the owner's commands. Don't use them unless the owner explicitly asks you to; then add `--as-owner`.
+- If the owner asks you to change settings, policies or notes: `gpool config export pool.yaml`, edit the file, show the owner what `gpool config apply pool.yaml --dry-run` prints, then `gpool config apply pool.yaml --as-owner`. If it says the settings changed since the export, export again; don't use `--force`.
+- `gpool usage` shows the Claude Code usage of all machines (`--json` for scripts).
 - Don't start work on pool GPUs outside gpool. Unregistered processes show up as "unregistered" on the dashboard and count as busy.
 - Can't reach the server (exit code 4)? Retry `gpool status` once, then tell your user. Don't grab GPUs around the pool.

@@ -148,6 +148,15 @@ Log in with a password you set once ([how](#3-log-in-on-your-phone-and-other-bro
 <p align="center"><sub>The last 24 hours: occupancy, idle GPU-hours, energy, use per machine and per project, and what each agent did.</sub></p>
 </details>
 
+### Claude Code usage on all your machines
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/usage-dark.png">
+  <img alt="Claude Code usage of three machines: cost, tokens, stacked bars per day, and tables by machine and by model" src="docs/img/usage.png">
+</picture>
+
+ccusage reports one machine at a time. With `gpool config usage_minutes=60`, every node reports its own numbers, and you see the total as well as each machine. [Details](docs/configuration.md#claude-code-usage-gpool-usage).
+
 ## Install
 
 Each machine needs Linux (or WSL2) and Python 3.8+, and has to reach the server over the network.
@@ -247,7 +256,11 @@ gpool note --host desktop "Use the torch-2.7 env"
 gpool tell --project llm-eval "Pause after this epoch"
 gpool queue                                     # reorder with --top / --up / --down / --rm
 gpool stop <task>
+gpool config export pool.yaml                   # all settings and notes as one file; edit, then: gpool config apply pool.yaml
+gpool usage                                     # Claude Code usage of all your machines, combined and per machine
 ```
+
+The YAML file is also the way to let an agent change settings for you: it edits the file, shows you `gpool config apply pool.yaml --dry-run`, and applies it when you agree.
 
 [docs/configuration.md](docs/configuration.md) lists every setting.
 

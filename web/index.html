@@ -256,6 +256,31 @@ table.t td.acts{white-space:nowrap;text-align:right;padding:5px 4px}
 .dot{width:9px;height:9px;border-radius:50%;flex:none;background:var(--base)}
 .dot.on{background:var(--good)} .dot.act{background:transparent;border:2px solid var(--good)}
 
+.clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.fold{border:0;background:transparent;padding:0;color:var(--accent-ink);font-size:12.5px;line-height:1.5}
+.fold:hover{text-decoration:underline}
+.foldrow{padding:6px 0 0}
+.auto-l{display:flex;gap:8px;align-items:baseline;font-size:13px;padding:5px 0;border-bottom:1px solid var(--border)}
+.auto-l:last-child{border-bottom:0}
+.auto-l .mid{flex:1;min-width:0}
+
+/* Claude Code usage */
+.us-bar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-bottom:12px}
+.us-bar .tabs{flex-wrap:wrap;flex:0 1 auto}
+.us-ch{margin-top:14px;position:relative}
+.us-ch svg{display:block;width:100%}
+.us-ch text{font-size:11.5px;fill:var(--ink3)}
+.us-ch .gl{stroke:var(--grid);stroke-width:1}
+.us-ch .hit{fill:transparent}
+.us-ch g.b:hover .hit{fill:var(--ink);fill-opacity:.06}
+svg .cz{fill:var(--other)} .cz{background:var(--other)}
+.us-t{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 28px;margin-top:8px}
+@media (max-width:1100px){.us-t{grid-template-columns:minmax(0,1fr)}}
+.us-t>*{min-width:0}
+table.t td.n,table.t th.n{text-align:right;white-space:nowrap}
+.us-t table.t td{padding:6px 8px}
+.us-d{max-height:340px;overflow:auto}
+
 /* 24-hour stats */
 .sgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 @media (max-width:700px){.sgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -451,6 +476,10 @@ footer{max-width:1400px;margin:0 auto;padding:0 24px 32px;font-size:12.5px;color
       <div id="events"></div>
     </section>
   </div>
+  <section class="card hide" id="usage-card">
+    <div class="sec-h"><h2 data-tr-en="Claude Code usage" data-tr-zh="Claude Code 用量">Claude Code usage</h2><span class="hint" id="usage-hint"></span></div>
+    <div id="usage"></div>
+  </section>
   <section class="card hide" id="recent-card">
     <div class="sec-h"><h2 data-tr-en="Recently finished" data-tr-zh="最近结束">Recently finished</h2></div>
     <div id="recent"></div>
@@ -634,7 +663,7 @@ async function tick(force) {
     if (location.hash === "#settings" && !$("#drawer").classList.contains("on")) openDrawer();   // a link straight to Settings
   } catch (e) { fails++; setConn(false, e.message); }
   if (S && (!H || Date.now() - H._t > 60000 || H._h !== range)) loadHist();
-  if (S && Date.now() - stT > 60000) loadStats();
+  if (S && Date.now() - stT > 60000) { loadStats(); loadUsage(); }
   timer = setTimeout(tick, fails ? Math.min(30000, 4000 * fails) : 4000);
 }
 async function loadHist() {
@@ -654,7 +683,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) tick
 function rerenderAll() {   // after a language switch
   applyStatic();
   if (!S) return;
-  render(); renderStats();
+  render(); renderStats(); renderUsage();
   if ($("#drawer").classList.contains("on")) buildSettings();
   if (sheet) renderSheet();
   if (pop) { const ta = $("#popText"); if (ta) pop.text = ta.value; drawPop(); }
@@ -692,12 +721,32 @@ function copyText(text) {
 }
 
 /* ---------------- Notes helpers ---------------- */
+/* What the reader opened. Kept here, not in the DOM: the page re-renders every few seconds. */
+const OPEN = new Set(JSON.parse(localStorage.gpoolOpen || "[]"));
+function toggleFold(k) {
+  if (OPEN.has(k)) OPEN.delete(k); else OPEN.add(k);
+  localStorage.gpoolOpen = JSON.stringify([...OPEN].slice(-200));
+  renderGNotes(); renderHosts(); renderComms(); renderAgents(); renderUsage();
+  if (sheet) renderSheet();
+}
+const foldBtn = (k, more, less) => `<button class="fold" data-act="fold" data-k="${esc(k)}" aria-expanded="${OPEN.has(k)}">${OPEN.has(k) ? less || tr("Show less", "收起") : more}</button>`;
+/* Long text shows two lines until opened. A Chinese character counts as two. */
+const isLong = t => String(t).replace(/[^\x00-\xff]/g, "xx").length > 150 || String(t).split("\n").length > 2;
+function longText(k, text, lead = "") {
+  const br = esc(text).replace(/\n/g, "<br>");
+  return isLong(text) ? `<div class="${OPEN.has(k) ? "" : "clamp"}">${lead}${br}</div>${foldBtn(k, tr("more", "展开"), tr("less", "收起"))}` : lead + br;
+}
+/* The first `max` rows, then a "show N more" button. */
+function firstRows(k, rows, max) {
+  if (rows.length <= max + 1) return rows.join("");
+  return (OPEN.has(k) ? rows : rows.slice(0, max)).join("") + `<div class="foldrow">${foldBtn(k, tr(`Show ${rows.length - max} more`, `再显示 ${rows.length - max} 条`))}</div>`;
+}
 const NOTE_ORDER = {global: 0, project: 1, host: 2, gpu: 3, lease: 4};
 const notesOf = (scope, target) => (S.notes || []).filter(n => n.scope === scope && (scope === "global" || n.target === target));
 function noteRow(n, opts = {}) {
   const hideBy = !n.by || n.by === "owner" || (S.owner_name && n.by === S.owner_name);
   const meta = [hideBy ? "" : n.by, ago(n.ts), n.expires ? tr("until ", "到 ") + clock(n.expires) : ""].filter(Boolean).join(" · ");
-  return `<div class="nt">${IC.note}<div class="tx">${opts.label ? `<span class="lbl">${esc(n.label)}</span>` : ""}${esc(n.text)}<span class="meta"> · ${esc(meta)}</span></div>
+  return `<div class="nt">${IC.note}<div class="tx">${longText((opts.at || "") + "n:" + n.id, n.text, opts.label ? `<span class="lbl">${esc(n.label)}</span>` : "")}<span class="meta"> · ${esc(meta)}</span></div>
     ${isOwner() ? ib("edit", tr("Edit this note", "改这条备注"), `data-act="note-edit" data-id="${esc(n.id)}"`) + ib("x", tr("Delete this note", "删除这条备注"), `data-act="note-del" data-id="${esc(n.id)}"`) : ""}</div>`;
 }
 function gpuHasLease(target, l) {
@@ -742,7 +791,7 @@ function renderAlerts() {
 function renderGNotes() {
   const ns = (S.notes || []).filter(n => n.scope === "global" || n.scope === "project");
   setHTML($("#gnotes"), ns.length ? `<div class="nbar">${IC.note}<div class="sp"><div class="small muted">${tr("Notes for all agents: they see these whenever they claim or check resources", "给所有 Agent 的备注：申请、查看资源时都会看到")}</div>
-    <div class="notes" style="margin-top:6px">${ns.map(n => noteRow(n, {label: true})).join("")}</div></div></div>` : "");
+    <div class="notes" style="margin-top:6px">${firstRows("gnotes", ns.map(n => noteRow(n, {label: true, at: "g/"})), 2)}</div></div></div>` : "");
 }
 
 /* Lendable desktops: hosts with an `owner` block (zero, one or many) */
@@ -902,7 +951,7 @@ function gpuTile(h, g, extra) {
     ${gpuExtra(g)}
     ${spark(sp, 240, 24, tip)}
     ${extra.who}
-    ${ns.map(n => `<div class="gnote">${IC.note}<span>${esc(n.text)}</span></div>`).join("")}</div>`;
+    ${ns.map(n => `<div class="gnote">${IC.note}<span class="clamp" data-tip="${isLong(n.text) ? esc(n.text) : ""}">${esc(n.text)}</span></div>`).join("")}</div>`;
 }
 function leaseWho(l, t) {
   const eta = l.eta_ts ? (l.eta_ts > t ? tr(`${dur(l.eta_ts - t)} left`, `剩 ${dur(l.eta_ts - t)}`) : tr("past its ETA", "已超预计")) : tr(`running ${dur(t - l.created)}`, `已跑 ${dur(t - l.created)}`);
@@ -990,7 +1039,7 @@ function renderHosts() {
       (freeN ? ib("cast", tr("Tell agents that worked recently: this machine has free GPUs", "告诉最近在工作的 Agent：这台机器有空卡"), `data-act="advertise" data-host="${esc(h.id)}"`) : "") : "";
     return `<article class="card"><div class="host-h"><h3 class="clk" data-open="host/${esc(h.id)}" data-tip="${esc(tr("CPU, memory, disk and per-GPU charts for this machine", "看这台机器的 CPU、内存、磁盘和各卡曲线"))}">${esc(h.id)}</h3><span class="muted small">${esc(shortLabel(h))}</span><span class="sp"></span>${hs}${acts}</div>
       ${chips.length ? `<div class="host-p">${chips.map(c => `<span class="chip">${esc(c)}</span>`).join("")}</div>` : ""}
-      ${ns.length ? `<div class="notes">${ns.map(n => noteRow(n)).join("")}</div>` : ""}
+      ${ns.length ? `<div class="notes">${firstRows("host:" + h.id, ns.map(n => noteRow(n, {at: "h/"})), 2)}</div>` : ""}
       <div class="gpus">${tiles}</div></article>`;
   }).join("");
   setHTML($("#hosts"), html);
@@ -1142,30 +1191,41 @@ function msgRow(m) {
   const stt = !n ? st("neutral", tr("no relevant agent at the time", "当时没有相关 Agent")) : d === n ? st("good", tr(`delivered ${d}/${n}`, `已送达 ${d}/${n}`), rtip)
     : st("info", tr(`delivered ${d}/${n}`, `已送达 ${d}/${n}`), rtip + tr("\nAgents get it on their next tool call (Claude sessions within ~20 s)", "\nAgent 下一次调用工具时收到（Claude 会话约 20 秒内）"));
   return `<div class="msg"><div class="mh">${IC.msg}<span class="lbl" style="margin:0">${esc(m.label)}</span>
-    <span>${m.by === "gpool" ? tr("gpool (automatic)", "gpool 自动") : esc(m.by)} · ${ago(m.ts)}</span><span style="flex:1"></span>${stt}</div>
-    <div class="mt">${esc(m.text)}</div>
+    <span>${m.by === "gpool" ? tr("gpool (automatic)", "gpool 自动") : esc(m.by)} · ${ago(m.ts)}</span><span style="flex:1"></span>${stt}${ib("x", tr("Delete this message (agents that haven't received it yet won't)", "删除这条消息（还没收到的 Agent 就收不到了）"), `data-act="msg-del" data-id="${esc(m.id)}"`)}</div>
+    <div class="mt">${longText("m:" + m.id, m.text)}</div>
     ${(m.replies || []).map(r => `<div class="rp"><b>${esc(r.holder)}</b> ${tr("replied", "回复")} <span class="faint small">${ago(r.ts)}</span><div>${esc(r.text)}</div></div>`).join("")}</div>`;
+}
+function autoMessages(ms) {   // automatic reminders: one line per kind and target, folded
+  const groups = new Map();
+  for (const m of ms) { const k = `${m.auto || m.scope}|${m.label}`; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(m); }
+  const rows = [...groups.values()].map(g => `<div class="auto-l"><span class="lbl" style="margin:0">${esc(g[0].label)}</span>
+    <div class="mid">${longText("m:" + g[0].id, g[0].text)}</div><span class="small muted" style="white-space:nowrap">${g.length > 1 ? `×${g.length} · ` : ""}${ago(g[0].ts)}</span></div>`).join("");
+  return `<div class="foldrow" style="display:flex;gap:12px;align-items:center">${foldBtn("auto", tr(`Automatic reminders (${ms.length}) · latest ${ago(ms[0].ts)}`, `自动提醒（${ms.length}）· 最近一条 ${ago(ms[0].ts)}`), tr("Hide automatic reminders", "收起自动提醒"))}
+    <span style="flex:1"></span><button class="btn ghost sm" data-act="msg-clear">${tr("Clear them", "清空")}</button></div>${OPEN.has("auto") ? rows : ""}`;
 }
 function renderComms() {
   const own = isOwner(), notes = [...(S.notes || [])].sort((a, b) => (NOTE_ORDER[a.scope] ?? 9) - (NOTE_ORDER[b.scope] ?? 9) || a.ts - b.ts);
-  const msgs = (S.messages || []).slice(0, 12);
-  const intro = own ? `<div class="small muted" style="margin-bottom:6px">${tr(`Say it where it applies: machine names, every GPU, task, queued agent and agent have ${icn("note")} / ${icn("msg")} buttons.
+  // an automatic message somebody answered is a conversation: show it with the others
+  const isAuto = m => m.by === "gpool" && !(m.replies || []).length;
+  const all = S.messages || [], msgs = all.filter(m => !isAuto(m)), auto = all.filter(isAuto);
+  const intro = own ? `<div class="small muted" style="margin-bottom:2px">${foldBtn("how", tr("How notes and messages work", "备注和消息怎么用"), tr("Hide the explanation", "收起说明"))}${OPEN.has("how") ? `<div style="margin-top:4px">${tr(`Say it where it applies: machine names, every GPU, task, queued agent and agent have ${icn("note")} / ${icn("msg")} buttons.
     <b>Notes</b> are seen when agents claim or check resources, without interrupting running work. <b>Notify</b> pushes right away to the agents involved now (Claude sessions within ~20 s; also shown on the command line and in task logs).`,
     `在哪儿要说就在哪儿点：机器名旁、每张卡、每个任务、每个排队者和 Agent 都有 ${icn("note")} / ${icn("msg")} 按钮。
-    <b>备注</b>：Agent 申请或查看资源时看到，不打扰正在干活的；<b>通知</b>：立刻推给现在相关的 Agent（Claude 会话约 20 秒内，命令行和任务日志里也会出现）。`)}</div>` : "";
+    <b>备注</b>：Agent 申请或查看资源时看到，不打扰正在干活的；<b>通知</b>：立刻推给现在相关的 Agent（Claude 会话约 20 秒内，命令行和任务日志里也会出现）。`)}</div>` : ""}</div>` : "";
   setHTML($("#comms"), intro +
     `<div class="sub-h">${tr(`Active notes (${notes.length})`, `生效中的备注（${notes.length}）`)}</div>` +
-    (notes.length ? `<div class="notes" style="margin-top:0">${notes.map(n => noteRow(n, {label: true})).join("")}</div>` : `<div class="empty">${tr("No notes.", "没有备注。")}</div>`) +
-    (own ? `<div class="sub-h">${tr("Recent messages", "最近的消息")}</div>` + (msgs.length ? msgs.map(msgRow).join("") : `<div class="empty">${tr("No messages sent yet.", "还没发过消息。")}</div>`) : ""));
+    (notes.length ? `<div class="notes" style="margin-top:0">${firstRows("notes", notes.map(n => noteRow(n, {label: true})), 4)}</div>` : `<div class="empty">${tr("No notes.", "没有备注。")}</div>`) +
+    (own ? `<div class="sub-h">${tr("Recent messages", "最近的消息")}</div>` + (msgs.length ? firstRows("msgs", msgs.map(msgRow), 3) : `<div class="empty">${tr("No messages from you.", "没有你发的消息。")}</div>`) +
+      (auto.length ? autoMessages(auto) : "") : ""));
 }
 function renderAgents() {
   const own = isOwner(), ags = S.agents || [];
   setHTML($("#ag-sum"), own ? tr(`${ags.length} seen in the last 24 h · solid dot = active in the last 30 min`, `最近 24 小时来过 ${ags.length} 个 · 实心点 = 30 分钟内活跃`) : "");
   if (!own) { setHTML($("#agents"), `<div class="empty">${tr("Only the owner can see this.", "只有主人能看。")}</div>`); return; }
-  setHTML($("#agents"), ags.length ? ags.slice(0, 14).map(a => `<div class="ag"><span class="dot ${a.online ? "on" : a.active ? "act" : ""}"></span>
+  setHTML($("#agents"), ags.length ? firstRows("agents", ags.slice(0, 40).map(a => `<div class="ag"><span class="dot ${a.online ? "on" : a.active ? "act" : ""}"></span>
       <span class="mid" data-tip="${esc(`${a.holder}\n${tr("project ", "项目 ")}${a.project || "—"} · ${a.kind || ""} · ${tr("from ", "来自 ")}${a.origin || "?"}\n${tr("first ", "第一次 ")}${clock(a.first)} · ${tr("last ", "最近 ")}${clock(a.last)}${a.session ? tr("\nsession ", "\n会话 ") + a.session : ""}`)}"><b>${esc(a.holder)}</b> <span class="muted">${esc(a.project || "")}${a.kind === "codex" ? " · Codex" : ""}</span></span>
       <span class="small muted" style="white-space:nowrap">${a.leases.length ? tr(`${a.leases.length} task${a.leases.length > 1 ? "s" : ""} · `, a.leases.length + " 个任务 · ") : ""}${a.waiting ? tr("queued · ", "排队中 · ") : ""}${ago(a.last)}</span>
-      ${ib("msg", tr("Message this agent", "给这个 Agent 发消息"), `data-act="compose" data-scope="agent" data-target="${esc(a.key)}" data-label="${esc(a.holder)}" data-msg="1"`)}</div>`).join("")
+      ${ib("msg", tr("Message this agent", "给这个 Agent 发消息"), `data-act="compose" data-scope="agent" data-target="${esc(a.key)}" data-label="${esc(a.holder)}" data-msg="1"`)}</div>`), 6)
     : `<div class="empty">${tr("No agents yet. Agents appear here once they call gpool or work in Claude Code.", "还没有 Agent 来过。Agent 调用 gpool 或在 Claude Code 里工作时会出现在这里。")}</div>`);
 }
 function renderEvents() {
@@ -1220,6 +1280,75 @@ function renderStats() {
     ${rows ? `<div class="sub-h">${tr("Per machine: occupancy and average utilization", "各机器：占用和平均利用率")}</div>${rows}
     <div class="legend sm"><span><i class="sw ca"></i>${tr("tasks", "任务")}</span><span><i class="sw co"></i>${tr("owner using", "主人在用")}</span><span><i class="sw" style="background:var(--track)"></i>${tr("free", "空着")}</span></div>` : ""}
     ${prows ? `<div class="sub-h">${tr("By project (GPU·h)", "按项目（卡·时）")}</div>${prows}` : ""}`);
+}
+
+/* ---------------- Claude Code usage (every machine reports its own ccusage numbers) ---------------- */
+let US = null, usHost = localStorage.gpoolUsHost || "", usDays = +(localStorage.gpoolUsDays || 30), usBy = localStorage.gpoolUsBy || "cost";
+async function loadUsage() { try { US = await api("/api/usage?days=" + usDays); renderUsage(); } catch (e) {} }
+const usd = v => "$" + (v >= 1000 ? Math.round(v).toLocaleString("en-US") : (v || 0).toFixed(2));
+const tok = v => { for (const [d, u] of [[1e9, "B"], [1e6, "M"], [1e3, "K"]]) if (v >= d) return (v / d).toFixed(1) + u; return String(Math.round(v || 0)); };
+const allTok = e => e ? (e.in || 0) + (e.out || 0) + (e.cw || 0) + (e.cr || 0) : 0;
+const dayAdd = (d, n) => { const x = new Date(d + "T12:00:00"); x.setDate(x.getDate() + n); return `${x.getFullYear()}-${p2(x.getMonth() + 1)}-${p2(x.getDate())}`; };
+function usageChart(hosts, slot) {   // one bar per day (per week if days would get too thin), stacked by machine
+  const val = e => e ? (usBy === "cost" ? e.cost : allTok(e)) : 0, fmt = usBy === "cost" ? usd : tok;
+  const days = []; for (let d = US.since; d <= US.today && days.length < 4000; d = dayAdd(d, 1)) days.push(d);
+  const W = Math.max(280, Math.round($("#usage").clientWidth || 800)), step = days.length > 120 || days.length * 7 > W ? 7 : 1, cols = [];
+  for (let i = 0; i < days.length; i += step) {
+    const ds = days.slice(i, i + step), parts = hosts.map(h => [h, ds.reduce((a, d) => a + val(US.hosts[h].days[d]), 0)]);
+    cols.push({ds, parts, sum: parts.reduce((a, x) => a + x[1], 0)});
+  }
+  const Hh = 190, pl = 52, pt = 10, pb = 22, ph = Hh - pt - pb;
+  const top = niceMax(Math.max(...cols.map(c => c.sum))), cw = (W - pl - 4) / cols.length, bw = Math.max(1, Math.min(28, cw - 2)), y = v => pt + ph - v / top * ph;
+  let g = [0, .5, 1].map(f => `<line class="gl" x1="${pl}" x2="${W}" y1="${y(top * f)}" y2="${y(top * f)}"/><text x="${pl - 6}" y="${y(top * f) + 4}" text-anchor="end">${usBy === "cost" ? "$" + (top * f >= 1000 ? tok(top * f) : +(top * f).toFixed(2)) : tok(top * f)}</text>`).join("");
+  const every = Math.ceil(cols.length / Math.max(2, Math.floor((W - pl) / 80)));
+  cols.forEach((c, i) => {
+    const x = pl + i * cw + (cw - bw) / 2, seen = c.parts.filter(p => p[1] > 0);
+    let base = 0;
+    const seg = seen.map(([h, v], k) => {
+      const last = k === seen.length - 1, y1 = y(base), y0 = y(base + v), gap = k && y1 - y0 > 3 ? 2 : 0, hh = Math.max(.5, y1 - y0 - gap), r = last ? Math.min(4, bw / 2, hh) : 0;
+      base += v;
+      return `<path class="${slot(h)}" d="M${x.toFixed(1)} ${(y0 + hh).toFixed(1)}v${(-(hh - r)).toFixed(1)}q0 ${-r} ${r} ${-r}h${(bw - 2 * r).toFixed(1)}q${r} 0 ${r} ${r}v${(hh - r).toFixed(1)}z"/>`;
+    }).join("");
+    const name = c.ds.length > 1 ? c.ds[0] + " – " + c.ds[c.ds.length - 1].slice(5) : c.ds[0];
+    const tipT = `<b>${name}</b>  ${fmt(c.sum)}` + (hosts.length > 1 ? seen.map(p => `\n${p[0]}  ${fmt(p[1])}`).join("") : "");
+    g += `<g class="b" data-tip="${esc(tipT)}"><rect class="hit" x="${(pl + i * cw).toFixed(1)}" y="${pt}" width="${cw.toFixed(1)}" height="${ph}"/>${seg}</g>`;
+    if (i % every === 0) g += `<text x="${(pl + i * cw + cw / 2).toFixed(1)}" y="${Hh - 6}" text-anchor="middle">${+c.ds[0].slice(5, 7)}-${+c.ds[0].slice(8)}</text>`;
+  });
+  return `<div class="us-ch"><svg viewBox="0 0 ${W} ${Hh}" height="${Hh}" role="img" aria-label="${esc(tr("Usage per day", "每天的用量"))}">${g}</svg></div>` + (step > 1 ? `<div class="small faint">${tr("one bar per week", "每根柱子是一周")}</div>` : "");
+}
+function usageTable(first, rows) {
+  return `<div class="tw"><table class="t"><thead><tr><th>${first}</th><th class="n">${tr("Cost", "费用")}</th><th class="n">${tr("Input", "输入")}</th><th class="n">${tr("Output", "输出")}</th><th class="n">${tr("Cache write", "缓存写")}</th><th class="n">${tr("Cache read", "缓存读")}</th></tr></thead><tbody>` +
+    rows.map(([k, e]) => `<tr><td>${k}</td><td class="n">${usd(e.cost)}${e.unpriced ? "*" : ""}</td><td class="n">${tok(e.in)}</td><td class="n">${tok(e.out)}</td><td class="n">${tok(e.cw)}</td><td class="n">${tok(e.cr)}</td></tr>`).join("") + `</tbody></table></div>`;
+}
+function renderUsage() {
+  const names = US ? Object.keys(US.hosts) : [];
+  $("#usage-card").classList.toggle("hide", !names.length);
+  if (!names.length || !S) return;
+  if (usHost && !US.hosts[usHost]) usHost = "";
+  const v = usHost ? US.hosts[usHost] : US.all, slot = h => { const i = names.indexOf(h); return i < 8 ? "c" + i : "cz"; };   // a machine keeps its color
+  const tab = (k, x, cur, label) => `<button data-act="usage" data-k="${k}" data-v="${esc(x)}" class="${String(cur) === String(x) ? "sel" : ""}">${label}</button>`;
+  const by = (o) => Object.entries(o).sort((a, b) => b[1].cost - a[1].cost || allTok(b[1]) - allTok(a[1]));
+  const last = usHost ? v.ts : Math.min(...names.map(n => US.hosts[n].ts || 0));
+  setHTML($("#usage-hint"), usHost ? tr(`reported ${ago(last)}`, `${ago(last)}上报`) : tr(`${names.length} machine${names.length > 1 ? "s" : ""} · oldest report ${ago(last)}`, `${names.length} 台机器 · 最早的一份 ${ago(last)}上报`));
+  const nDays = Object.values(v.days).filter(e => allTok(e) > 0).length, tile = (l, val, d) => `<div class="sv"><div class="l">${l}</div><div class="v">${val}</div><div class="d">${d}</div></div>`;
+  const hostsTab = names.map(n => [`<span class="p"><i class="sw ${slot(n)}"></i>${esc(n)}</span>`, US.hosts[n]]);
+  const dayRows = Object.entries(v.days).sort((a, b) => a[0] < b[0] ? 1 : -1);
+  setHTML($("#usage"), `<div class="us-bar">
+      <div class="tabs">${tab("host", "", usHost, tr("All machines", "全部机器"))}${names.map(n => tab("host", n, usHost, esc(n))).join("")}</div>
+      <div class="tabs">${[[7, tr("7 d", "7 天")], [30, tr("30 d", "30 天")], [90, tr("90 d", "90 天")], [0, tr("All", "全部")]].map(([d, l]) => tab("days", d, usDays, l)).join("")}</div>
+      <div class="tabs">${tab("by", "cost", usBy, tr("Cost", "费用"))}${tab("by", "tokens", usBy, tr("Tokens", "Token"))}</div></div>
+    <div class="sgrid">
+      ${tile(tr("Cost at API prices", "费用（按 API 价格折算）"), usd(v.total.cost) + (v.total.unpriced ? "*" : ""), tr(`${usd(v.total.cost / Math.max(1, nDays))} per active day`, `有用量的日子平均每天 ${usd(v.total.cost / Math.max(1, nDays))}`))}
+      ${tile(tr("Today", "今天"), usd(v.today.cost), tr(`${tok(v.today.out)} output tokens`, `输出 ${tok(v.today.out)} token`))}
+      ${tile(tr("Tokens", "Token 总量"), tok(allTok(v.total)), allTok(v.total) ? tr(`${Math.round(v.total.cr / allTok(v.total) * 100)}% read from cache`, `${Math.round(v.total.cr / allTok(v.total) * 100)}% 来自缓存读取`) : "—")}
+      ${tile(tr("Output tokens", "输出 token"), tok(v.total.out), tr(`${nDays} active days`, `${nDays} 天有用量`))}</div>
+    ${usageChart(usHost ? [usHost] : names, slot)}
+    ${!usHost && names.length > 1 ? `<div class="legend sm">${names.map(n => `<span><i class="sw ${slot(n)}"></i>${esc(n)}</span>`).join("")}</div>` : ""}
+    <div class="us-t">${!usHost && names.length > 1 ? `<div><div class="sub-h">${tr("By machine", "按机器")}</div>${usageTable(tr("Machine", "机器"), hostsTab.map(([k, h]) => [k, h.total]).sort((a, b) => b[1].cost - a[1].cost))}</div>` : ""}
+      <div><div class="sub-h">${tr("By model", "按模型")}</div>${usageTable(tr("Model", "模型"), by(v.models).map(([k, e]) => [esc(k), e]))}</div></div>
+    <div class="foldrow">${foldBtn("us-days", tr(`Table by day (${dayRows.length})`, `按天的表格（${dayRows.length}）`), tr("Hide the table by day", "收起按天的表格"))}</div>
+    ${OPEN.has("us-days") ? `<div class="us-d">${usageTable(tr("Day", "日期"), dayRows)}</div>` : ""}
+    <div class="small faint" style="margin-top:8px">${tr("ccusage's estimate of what the API would charge, not your subscription bill.", "ccusage 按 API 价格估算的费用，不是订阅账单。")}${v.total.unpriced ? tr(" * Some models have no known price and count as $0.", " * 有的模型查不到价格，按 $0 计。") : ""}</div>`);
 }
 
 /* ---------------- Charts (W&B-style small multiples: crosshair synced within a panel) ---------------- */
@@ -1633,6 +1762,14 @@ document.addEventListener("click", async e => {
     if (a === "compose-new") { openComposer({picker: true}, b); return; }
     if (a === "pop-close") { closePop(); return; }
     if (a === "pop-send") { await popSend(b.dataset.mode); return; }
+    if (a === "fold") { toggleFold(b.dataset.k); return; }
+    if (a === "usage") {
+      const v = b.dataset.v;
+      if (b.dataset.k === "host") { usHost = v; localStorage.gpoolUsHost = v; }
+      if (b.dataset.k === "by") { usBy = v; localStorage.gpoolUsBy = v; }
+      if (b.dataset.k === "days") { usDays = +v; localStorage.gpoolUsDays = v; await loadUsage(); } else renderUsage();
+      return;
+    }
     if (a === "srange") { sheetRange = b.dataset.r; localStorage.gpoolSheetRange = sheetRange; loadSheet(); return; }
     if (a === "copy") {
       const it = JOIN && (JOIN.items || [])[+b.dataset.i];
@@ -1683,6 +1820,13 @@ document.addEventListener("click", async e => {
       if (!confirm(tr("Delete this note?", "删除这条备注？") + `\n[${n ? n.label : ""}] ${n ? n.text : ""}`)) return;
       await api(`/api/notes/${b.dataset.id}`, {delete: true});
       toast(tr("Deleted", "已删除"));
+    } else if (a === "msg-del") {
+      if (!confirm(tr("Delete this message?", "删除这条消息？"))) return;
+      await api("/api/messages/delete", {ids: [b.dataset.id]});
+      toast(tr("Deleted", "已删除"));
+    } else if (a === "msg-clear") {
+      const r = await api("/api/messages/delete", {auto: true});
+      toast(tr(`Cleared ${r.deleted} automatic reminder${r.deleted === 1 ? "" : "s"}`, `已清空 ${r.deleted} 条自动提醒`));
     } else if (a === "note-edit") {
       const n = (S.notes || []).find(x => x.id === b.dataset.id);
       if (n) openComposer({scope: n.scope, target: n.target, label: n.label, noteId: n.id, text: n.text}, b);
@@ -1736,9 +1880,12 @@ function buildSettings() {
       ${S.password_set ? `<button class="btn" type="button" id="pwClear">${tr("Remove", "删除")}</button>` : ""}
     </form><div class="small" id="pwMsg" style="margin-top:6px;color:var(--crit)"></div></div>`;
   if (own) {
-    html += `<form class="fs" data-pool="1"><legend>${tr("Your name", "你的名字")}<span class="sp"></span><button class="btn primary sm" type="submit">${save}</button></legend>
+    html += `<form class="fs" data-pool="1"><legend>${tr("Name, messages and usage", "名字、消息与用量")}<span class="sp"></span><button class="btn primary sm" type="submit">${save}</button></legend>
       <div class="fg">${fld(tr("Owner name", "主人名字"), inp("owner_name", S.owner_name || "", "text", `placeholder="${esc(tr("owner", "主人"))}" maxlength="40"`),
-        tr("Shown in the title bar and as the author of your notes and messages. Leave empty for “owner”.", "显示在标题栏，也作为你的备注和消息的署名。留空就显示“主人”。"), true)}</div></form>
+        tr("Shown in the title bar and as the author of your notes and messages. Leave empty for “owner”.", "显示在标题栏，也作为你的备注和消息的署名。留空就显示“主人”。"), true)}
+      ${fld(tr("Keep messages for (days)", "消息保留几天"), inp("keep_messages_days", S.keep_messages_days, "number", 'min="0.1" step="any"'), tr("older ones are deleted", "更早的自动删除"))}
+      ${fld(tr("Keep automatic reminders for (hours)", "自动提醒保留几小时"), inp("keep_auto_messages_hours", S.keep_auto_messages_hours, "number", 'min="0.1" step="any"'), tr("“this machine is idle” and the like", "“这台机器空着”之类"))}
+      ${fld(tr("Collect Claude Code usage every (minutes)", "每隔几分钟收集 Claude Code 用量"), inp("usage_minutes", S.usage_minutes ?? "", "number", `placeholder="${esc(tr("off", "不收集"))}" min="5"`), tr("Each node runs its own ccusage and reports daily totals per model, never conversations. Empty = off.", "每个节点运行自己的 ccusage，只上报每天每个模型的总量，不含对话内容。留空 = 不收集。"), true)}</div></form>
       <div class="fs" id="joinSec"><div style="font-weight:700;margin-bottom:4px;display:flex;align-items:center;gap:8px">${tr("Add machines", "添加机器")}<span style="flex:1"></span><button class="btn ghost sm" type="button" id="joinReload">${tr("Refresh", "刷新")}</button></div>
         <p class="hint">${tr("Run the matching command on the new machine. The commands carry a token, so only paste them on machines you trust.", "在新机器上运行对应的命令。命令里带 token，只在你信任的机器上粘贴。")}</p>
         <div id="joinBox">${joinHTML()}</div></div>`;
@@ -1783,6 +1930,7 @@ function buildSettings() {
   }
   html += `<div class="fs"><div style="font-weight:700;margin-bottom:4px">${tr("Where do I edit notes?", "备注在哪儿改？")}</div><p class="hint">${tr(`Right on the dashboard: “Broadcast” in the top bar, and the ${icn("note")} buttons next to machine names, on every GPU and every task. “Notes & messages” lets you edit and delete them.`,
       `直接在面板上点：顶栏「广播」、机器名旁、每张卡、每个任务的 ${icn("note")} 按钮；「备注与消息」里能改和删。`)}</p></div>
+    <div class="fs"><div style="font-weight:700;margin-bottom:4px">${tr("Settings as a file (also for agents)", "把设置当文件改（也给 Agent 用）")}</div><p class="hint">${tr("Everything on this page, plus the notes, as one YAML file:", "这一页的所有设置，加上备注，就是一个 YAML 文件：")} <code>gpool config export pool.yaml</code> → ${tr("edit", "修改")} → <code>gpool config apply pool.yaml --dry-run</code> → <code>gpool config apply pool.yaml</code></p></div>
     <div class="fs"><div style="font-weight:700;margin-bottom:4px">${tr("This browser", "这个浏览器")}</div><p class="hint">${tr("You stay logged in through an HttpOnly cookie; bookmarking", "登录状态保存在 HttpOnly cookie 里，收藏夹存")} <code>${esc(location.origin)}/</code> ${tr("is enough.", "就行。")}</p>
     <button class="btn" id="logout">${tr("Log out", "退出登录")}</button></div>`;
   $("#drBody").innerHTML = html;
@@ -1825,7 +1973,7 @@ async function saveForm(e) {
     body[el.name] = v;
   });
   try {
-    if (f.dataset.pool) { await api("/api/pool", {owner_name: (body.owner_name || "").trim()}); }
+    if (f.dataset.pool) { await api("/api/pool", {...body, owner_name: (body.owner_name || "").trim()}); }
     else await api(`/api/hosts/${encodeURIComponent(host)}/policy`, body);
     toast(tr("Saved", "已保存"));
     await tick(true);
@@ -1852,7 +2000,7 @@ document.addEventListener("touchstart", e => {
   const el = e.target.closest && e.target.closest("[data-tip]");
   if (el && el.dataset.tip) { const t = e.touches[0]; showTip(el, t.clientX, t.clientY); } else tip.classList.remove("on");
 }, {passive: true});
-let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => { if (S && H) { $("#tl")._h = null; renderTimeline(); } if (sheet) renderSheet(); }, 150); });
+let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => { if (S && H) { $("#tl")._h = null; renderTimeline(); } renderUsage(); if (sheet) renderSheet(); }, 150); });
 
 /* Older versions kept the token in localStorage: move it to the cookie and delete it */
 (async () => {

@@ -81,8 +81,10 @@ Everything is in `gpool.py` (about 5000 lines, standard library only). Search fo
 | Scheduler: which GPUs fit a request, ranking | `Pool.candidates` (GPU type, project cap, local and Slurm branches), `Pool.claim` (`--key` dedup), `_make_lease` |
 | Queue, reminders, idle broadcasts | `Pool.claim` (waiters), `check_demands`, `advertise`, `check_idle`, `move_waiter` |
 | Expiry, reclaims, alerts, history sampling | `Pool.housekeep` |
-| Notes and messages | `add_note`, `notes_for`, `recipients`, `send_message`, `inbox`, `reply_message` |
+| Notes and messages | `add_note`, `notes_for`, `recipients`, `send_message`, `prune_messages`, `inbox`, `reply_message` |
 | Machines and pool settings | `set_policy`, `set_pool`, `add_host`, `remove_host`, `_auto_add`, `join_info` |
+| Settings as a YAML file | `yaml_dump`, `yaml_load`, `config_export`, `config_apply`, `cmd_config_file` |
+| Claude Code usage | `find_ccusage`, `collect_usage`, `usage_loop` (node), `usage_report`, `usage_view`, `cmd_usage` |
 | What the dashboard gets | `Pool.snapshot`, `gpu_detail`, `host_detail`, `lease_detail`, `stats`, `history_view` |
 | Slurm polling over ssh | `slurm_script`, `poll_slurm_host`, `parse_gpu_lines`, `slurm_loop` |
 | HTTP API and auth | `make_handler` (routes), `OWNER_ONLY` (owner-only paths) |

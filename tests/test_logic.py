@@ -326,6 +326,26 @@ class PoolTest(PoolBase):
         sv = p.slurm_view("cluster2")
         self.assertEqual((sv["my_gpus"], list(sv["users"])), (0, ["alice (shared)"]))
 
+    def test_slurm_poll_parallel(self):
+        """A cluster that hangs (VPN down) must not hold up the others."""
+        p = self.pool
+        def fake(h, timeout=25):
+            if h["ssh"] == "cluster1":
+                time.sleep(1.0)
+                raise RuntimeError("ssh: connect timed out")
+            return {"gpus": [], "jobs": [], "node_state": "idle", "sys_raw": {}, "tz": 4}
+        old = gpool.poll_slurm_host
+        gpool.poll_slurm_host = fake
+        try:
+            t0 = time.time()
+            gpool.slurm_poll_once(p)
+            dt = time.time() - t0
+        finally:
+            gpool.poll_slurm_host = old
+        self.assertLess(dt, 1.8)
+        self.assertFalse(p.slurm["cluster1"]["ok"])
+        self.assertTrue(p.slurm["cluster2"]["ok"])
+
     def test_policy_update_and_persist(self):
         p = self.pool
         r = p.set_policy("cluster2", {"max_gpus": "", "yield_to": "bob, carol", "notes": "free for all at night"})
@@ -729,6 +749,184 @@ class FeatureTest(PoolBase):
             gpool.wait_leases(FakeClient(), [a, b], need_ok=True, quiet=True)
 
 
+class YamlTest(unittest.TestCase):
+    def test_round_trip(self):
+        data = {"revision": "0123456789ab", "a": None, "t": True, "n": 1.5, "i": -3, "empty": {}, "l": [], "words": ["yes", "null", "12", "1e5", "a, b", "#x"],
+                "text": "line one\n  indented: yes\n\nlast # not a comment", "tricky": "key: value", "hash": "a #b", "zh": "备注：别用 GPU 2",
+                "quote": 'say "hi" \\ it\'s', "tail": "ends with newline\n", "date": "2030-01-02 03:04", "ver": "5090",
+                "hosts": {"a-1": {"owner": {"x": [1, 2]}, "k": ""}, "5090": {"k": "- x"}}, "notes": [{"id": "N1", "text": "a\nb"}, {"text": "c"}]}
+        text = gpool.yaml_dump(data)
+        self.assertEqual(gpool.yaml_load(text), data)
+        try:
+            import yaml
+        except ImportError:
+            return
+        self.assertEqual(yaml.safe_load(text), data)   # and it is real YAML
+
+    def test_hand_written(self):
+        self.assertEqual(gpool.yaml_load("""---
+# comment
+pool: {}
+notes:
+- text: 'it''s'   # comment
+  scope: global
+-   text: >-
+      folded
+      text
+list: [a, "b, c", 3]
+'q k': x#y
+"""), {"pool": {}, "notes": [{"text": "it's", "scope": "global"}, {"text": "folded text"}], "list": ["a", "b, c", 3], "q k": "x#y"})
+        self.assertEqual(gpool.yaml_load("# only a comment\n"), {})
+
+    def test_errors_name_the_line(self):
+        for bad, line in (("a: 1\n\tb: 2", 2), ("a: 1\na: 2", 2), ("a: &x 1", 1), ("a:\n    b: 1\n  c: 2", 3), ("a: 1\n  b: 2", 2),
+                          ("a: {b: 1}", 1), ("just text", 1), ('a: "open', 1), ("a: [1, 2", 1), ("a: b: c", 1)):
+            with self.assertRaises(ValueError, msg=bad) as e:
+                gpool.yaml_load(bad)
+            self.assertIn(f"line {line}:", str(e.exception), bad)
+
+
+class ConfigFileTest(PoolBase):
+    def edit(self, fn, **kw):
+        c = gpool.yaml_load(self.pool.config_export()["yaml"])
+        fn(c)
+        return self.pool.config_apply(dict({"yaml": gpool.yaml_dump(c)}, **kw))
+
+    def test_unchanged_file_changes_nothing(self):
+        self.pool.add_note({"scope": "host", "target": "ws", "text": "two\nlines", "expires": time.time() + 7200})
+        before = json.dumps(self.pool.conf, sort_keys=True)
+        r = self.edit(lambda c: None)
+        self.assertEqual((r["ok"], r["changes"]), (True, []))
+        self.assertEqual(json.dumps(self.pool.conf, sort_keys=True), before)
+        self.assertNotIn("token", self.pool.config_export()["yaml"].lower())
+
+    def test_apply_dry_run_and_saved(self):
+        def fn(c):
+            c["pool"]["max_gpus_per_project"] = 3
+            c["hosts"]["cluster2"]["max_gpus"] = 1
+            c["hosts"]["desktop"]["owner"]["idle_minutes"] = 25
+        r = self.edit(fn, dry_run=True)
+        self.assertEqual({x["path"] for x in r["changes"]}, {"pool.max_gpus_per_project", "hosts.cluster2.max_gpus", "hosts.desktop.owner.idle_minutes"})
+        self.assertEqual(self.pool.hosts["cluster2"]["max_gpus"], 2)
+        self.assertTrue(self.edit(fn)["ok"])
+        self.assertEqual(self.pool.hosts["cluster2"]["max_gpus"], 1)
+        self.assertEqual(self.pool.hosts["desktop"]["owner"]["idle_minutes"], 25)
+        saved = json.loads((Path(self.tmp.name) / "conf" / "pool.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["max_gpus_per_project"], 3)
+
+    def test_stale_file_is_refused(self):
+        old = self.pool.config_export()["yaml"]
+        self.pool.set_policy("cluster2", {"max_gpus": 4})
+        r = self.pool.config_apply({"yaml": old})
+        self.assertTrue(not r["ok"] and r["stale"])
+        self.assertEqual(self.pool.hosts["cluster2"]["max_gpus"], 4)
+        self.assertFalse(self.pool.config_apply({"yaml": "pool:\n  lang: en"})["ok"])   # no revision at all
+        self.assertTrue(self.pool.config_apply({"yaml": old, "force": True})["ok"])
+        self.assertEqual(self.pool.hosts["cluster2"]["max_gpus"], 2)
+
+    def test_one_error_stops_everything(self):
+        def fn(c):
+            c["hosts"]["ws"]["priority"] = 9
+            c["hosts"]["ws"]["typo"] = 1
+            c["hosts"]["ws"]["enabled"] = "yes"
+            c["hosts"]["ws"]["owner"] = {"idle_minutes": 5}
+            c["pool"]["keep_messages_days"] = -1
+        r = self.edit(fn)
+        self.assertFalse(r["ok"])
+        self.assertEqual(len(r["errors"]), 4)
+        self.assertNotEqual(self.pool.hosts["ws"]["priority"], 9)
+
+    def test_left_out_stays_and_new_machine(self):
+        def fn(c):
+            for h in ("ws", "desktop", "cluster1", "cluster2"):
+                del c["hosts"][h]
+            c["hosts"]["box2"] = {"kind": "local", "lend": True, "owner": {"idle_minutes": 7}}
+            c["notes"] = [{"scope": "host", "target": "box2", "text": "new box"}]
+            del c["pool"]
+        r = self.edit(fn)
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(set(self.pool.hosts), {"ws", "desktop", "cluster1", "cluster2", "box2"})
+        self.assertEqual(self.pool.hosts["box2"]["owner"]["idle_minutes"], 7)
+        self.assertEqual(self.pool.conf["owner_name"], "Alice")
+
+    def test_notes_edit_add_delete(self):
+        a = self.pool.add_note({"scope": "global", "text": "keep", "expires": time.time() + 7200})["note"]["id"]
+        self.pool.add_note({"scope": "global", "text": "drop"})
+        exp = self.pool.conf["notes"][0]["expires"]
+
+        def fn(c):
+            c["notes"] = [dict(c["notes"][0], text="kept"), {"scope": "gpu", "target": "ws/1", "text": "flaky", "expires": "2099-01-01 08:00"}]
+        r = self.edit(fn)
+        self.assertEqual(len(r["changes"]), 3, r)
+        notes = self.pool.conf["notes"]
+        self.assertEqual([(n["scope"], n["text"]) for n in notes], [("global", "kept"), ("gpu", "flaky")])
+        self.assertEqual((notes[0]["id"], notes[0]["expires"]), (a, exp))
+        for bad in ({"text": ""}, {"scope": "host", "target": "nope", "text": "x"}, {"id": "N404", "text": "x"}, {"text": "x", "expires": "soon"}):
+            self.assertFalse(self.edit(lambda c: c["notes"].append(bad))["ok"], bad)
+        self.assertEqual(len(self.pool.conf["notes"]), 2)
+
+
+class UsageTest(PoolBase):
+    @staticmethod
+    def day(k=0):
+        return time.strftime("%Y-%m-%d", time.localtime(time.time() - k * 86400))
+
+    def push(self, host, days):
+        e = lambda out, cost: {"in": 1, "out": out, "cw": 0, "cr": 0, "cost": cost}
+        return self.pool.usage_report({"host": host, "hostname": host, "days": {d: {m: e(*v) for m, v in ms.items()} for d, ms in days.items()}})
+
+    def test_parse(self):
+        row = {"modelName": "m1", "inputTokens": 1, "outputTokens": 2, "cacheCreationTokens": 3, "cacheReadTokens": 4, "cost": 0.5}
+        d = gpool.parse_ccusage({"daily": [{"date": "2030-01-02", "modelBreakdowns": [row, dict(row, modelName="m2", cost=0)]}, {"date": "bad"}]})
+        self.assertEqual(d, {"2030-01-02": {"m1": {"in": 1, "out": 2, "cw": 3, "cr": 4, "cost": 0.5},
+                                            "m2": {"in": 1, "out": 2, "cw": 3, "cr": 4, "cost": 0, "unpriced": True}}})
+
+    def test_combined_and_per_machine(self):
+        self.assertTrue(self.push("ws", {self.day(): {"m1": (10, 1.0)}, self.day(3): {"m1": (5, 0.5), "m2": (1, 9.0)}, self.day(50): {"m1": (7, 7.0)}})["ok"])
+        self.assertTrue(self.push("laptop", {self.day(): {"m1": (20, 2.0)}})["ok"])   # need not be a machine in the pool
+        v = self.pool.usage_view(30)
+        self.assertAlmostEqual(v["all"]["total"]["cost"], 12.5)
+        self.assertAlmostEqual(v["all"]["today"]["cost"], 3.0)
+        self.assertAlmostEqual(v["hosts"]["ws"]["total"]["cost"], 10.5)
+        self.assertEqual(v["all"]["models"]["m1"]["out"], 35)
+        self.assertAlmostEqual(self.pool.usage_view(0)["all"]["total"]["cost"], 19.5)
+        again = gpool.Pool(Path(self.tmp.name) / "conf", Path(self.tmp.name) / "state")   # survives a restart
+        self.assertEqual(again.usage_view(30)["all"], v["all"])
+        self.assertTrue(self.pool.usage_forget("laptop")["ok"])
+        self.assertEqual(list(self.pool.usage_view(0)["hosts"]), ["ws"])
+
+    def test_repeat_replaces_and_fuller_day_stays(self):
+        self.push("ws", {self.day(1): {"m1": (10, 1.0)}})
+        self.push("ws", {self.day(1): {"m1": (30, 3.0)}})
+        self.push("ws", {self.day(1): {"m1": (2, 0.2)}})   # old transcripts were cleaned up on that machine
+        self.assertAlmostEqual(self.pool.usage_view(7)["all"]["total"]["cost"], 3.0)
+
+    def test_bad_reports(self):
+        for days in (None, {"yesterday": {}}, {self.day(): {"m": "x"}}, {self.day(): {"m": {"in": "many"}}}):
+            self.assertFalse(self.pool.usage_report({"host": "ws", "days": days})["ok"], days)
+        self.assertEqual(self.pool.usage, {})
+
+
+class PruneMessagesTest(PoolBase):
+    def msg(self, mid, age_h, by="gpool", auto="idle", target="ws", **kw):
+        self.pool.messages.append(dict({"id": mid, "ts": time.time() - age_h * 3600, "by": by, "auto": auto if by == "gpool" else None, "scope": "host",
+                                        "target": target, "text": mid, "delivered": {}, "replies": [], "recipients": []}, **kw))
+
+    def test_prune(self):
+        self.msg("own-old", 8 * 24, by="Alice")
+        self.msg("auto-old", 30, target="desktop")
+        self.msg("own", 30, by="Alice")
+        self.msg("answered", 9, replies=[{"holder": "a", "text": "ok", "ts": 0}])
+        self.msg("replaced", 8)
+        self.msg("latest", 2)
+        self.msg("other", 1, target="cluster1")
+        self.assertTrue(self.pool.prune_messages(time.time()))
+        self.assertEqual([m["id"] for m in self.pool.messages], ["own", "answered", "latest", "other"])
+        self.assertFalse(self.pool.prune_messages(time.time()))
+        self.assertEqual(self.pool.delete_messages(auto=True)["deleted"], 3)
+        self.assertEqual(self.pool.delete_messages(ids=["own"])["deleted"], 1)
+
+
 class HttpTest(unittest.TestCase):
     """Auth: reads and writes need a token; the agent token cannot change modes/policies; ?token= becomes an HttpOnly cookie."""
 
@@ -761,6 +959,18 @@ class HttpTest(unittest.TestCase):
                 return r.status, json.loads(r.read() or b"null")
         except self.ur.HTTPError as e:
             return e.code, json.loads(e.read() or b"null")
+
+    def test_config_and_usage_auth(self):
+        own, ag = self.pool.server_conf["token"], self.pool.server_conf["agent_token"]
+        code, r = self.call("/api/config", token=ag)   # agents may read the settings, not change them
+        self.assertEqual(code, 200)
+        self.assertEqual(self.call("/api/config")[0], 401)
+        self.assertEqual(self.call("/api/config", {"yaml": r["yaml"]}, token=ag)[0], 403)
+        self.assertTrue(self.call("/api/config", {"yaml": r["yaml"]}, token=own)[1]["ok"])
+        self.assertTrue(self.call("/api/usage", {"host": "ws", "days": {}}, token=ag)[1]["ok"])
+        self.assertEqual(self.call("/api/usage?days=7", token=ag)[0], 200)
+        self.assertEqual(self.call("/api/usage/forget", {"host": "ws"}, token=ag)[0], 403)
+        self.assertEqual(self.call("/api/messages/delete", {"auto": True}, token=ag)[0], 403)
 
     def test_auth(self):
         own, ag = self.pool.server_conf["token"], self.pool.server_conf["agent_token"]

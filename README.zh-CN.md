@@ -147,6 +147,15 @@ python3 gpool.py demo --lang zh    # 然后打开 http://127.0.0.1:8650/?token=d
 <p align="center"><sub>过去 24 小时：占用率、空闲卡时、能耗、按机器和按项目的用量，以及每个 Agent 做了什么。</sub></p>
 </details>
 
+### 所有机器的 Claude Code 用量
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/usage-zh-dark.png">
+  <img alt="三台机器的 Claude Code 用量：费用、token、按天堆叠的柱状图，以及按机器和按模型的表格" src="docs/img/usage-zh.png">
+</picture>
+
+ccusage 一次只能看一台机器。运行 `gpool config usage_minutes=60` 后，每个节点会上报自己的数字，合计和单台都能看。[详细说明](docs/configuration.md#claude-code-usage-gpool-usage)。
+
 ## 安装
 
 每台机器需要 Linux（或 WSL2）和 Python 3.8+，并且能通过网络连到服务器。
@@ -246,7 +255,11 @@ gpool note --host desktop "用 torch-2.7 环境"
 gpool tell --project llm-eval "这个 epoch 跑完先暂停"
 gpool queue                                     # 用 --top / --up / --down / --rm 调整顺序
 gpool stop <任务>
+gpool config export pool.yaml                   # 所有设置和备注导出成一个文件；改完运行 gpool config apply pool.yaml
+gpool usage                                     # 所有机器的 Claude Code 用量：合计和各台
 ```
+
+想让 Agent 帮你改设置，也用这个 YAML 文件：它改文件，给你看 `gpool config apply pool.yaml --dry-run` 的结果，你同意后再应用。
 
 所有设置见 [docs/configuration.md](docs/configuration.md)。
 

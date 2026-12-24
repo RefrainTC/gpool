@@ -27,6 +27,43 @@ gpool config --client lang=en                 # this machine's CLI only (also: G
 | `slurm_user` | the server's user | Your user name on the Slurm clusters, used to count "your" jobs against `max_gpus`. A cluster where your name differs sets its own `slurm_user`. |
 | `auto_add_nodes` | `true` | A node reporting from an unknown machine is added as a local host. Turn off to accept only machines you added with `gpool host add`. |
 | `max_gpus_per_project` | `null` | One project may hold at most this many GPUs at once, local and Slurm together. Stops one agent's sweep from taking the whole pool. `null` = no cap. |
+| `keep_messages_days` | 7 | Your messages are deleted after this many days. |
+| `keep_auto_messages_hours` | 24 | Automatic reminders ("this machine is idle") are deleted after this many hours, or when a newer one about the same thing replaces them. |
+| `usage_minutes` | `null` (off) | How often every node reports its Claude Code usage, see [below](#claude-code-usage-gpool-usage). |
+
+## Everything as one YAML file: `gpool config export` / `apply`
+
+The pool settings, every machine's policies and the notes, in one file. An agent can edit it, or you can keep it in git. Applying it has the same effect as changing the fields on the dashboard, with the same checks.
+
+```bash
+gpool config export pool.yaml
+# edit pool.yaml
+gpool config apply pool.yaml --dry-run        # prints every change, changes nothing
+gpool config apply pool.yaml --as-owner       # --as-owner is only needed inside an agent
+```
+
+```yaml
+revision: 3f2a90c1d7be
+pool:
+  max_gpus_per_project: 4
+hosts:
+  cluster2:
+    max_gpus: 2
+    yield_to: [bob]
+notes:
+  - id: N1a2b3
+    scope: host
+    target: cluster2
+    text: "Bob's group: at most 2 GPUs"
+    expires: null
+```
+
+- **What you leave out stays as it is**: single fields, machines, whole sections. `notes` is the exception: if the section is there, it is the complete list, so a note you remove from it is deleted. A note without an `id` is new.
+- A new name under `hosts` adds that machine. Removing one takes `gpool host rm`, because that also ends its leases.
+- If anything in the file is wrong, nothing is applied, and every problem is listed.
+- `revision` stands for the settings you exported. If someone changed them since, `apply` refuses: export again and redo the edit (`--force` skips the check).
+- Tokens, the password, the lending mode (`gpool mark`) and notes on single tasks are not in the file.
+- It is a subset of YAML: mappings, lists, quoted and plain text, `|` and `>` blocks, comments. Anchors, tags and `{a: b}` are errors.
 
 ## Machines: `gpool host`
 
@@ -91,6 +128,24 @@ gpool note --gpu ws/1 "flaky, short jobs only" --until 6h --as-owner
 gpool note --project llm-eval "pin vllm 0.9" --notify --as-owner           # --notify also messages the agents now
 gpool notes                                                                 # list; gpool note --rm N1a2b3 to delete
 ```
+
+## Claude Code usage: `gpool usage`
+
+If you use Claude Code on several machines, each one only knows its own usage. gpool collects what [ccusage](https://github.com/ryoppippi/ccusage) says on every machine and shows it combined and per machine, on the dashboard and on the command line.
+
+```bash
+gpool config usage_minutes=60 --as-owner      # every node reports once an hour
+gpool usage                                   # last 30 days: all machines, then each one
+gpool usage --host ws --days 7 --daily        # one machine, day by day
+gpool usage push --host laptop                # report this machine now, e.g. from cron on a laptop without a node
+gpool usage forget --host laptop --as-owner   # delete a machine's records
+```
+
+- ccusage must be installed on each machine (`npm install -g ccusage`). gpool looks in `PATH` and the usual npm, nvm, bun and Homebrew places. If it's elsewhere, set `"ccusage": "/path/to/ccusage"` in that machine's `client.json`. gpool never downloads it.
+- Only totals per day and model leave the machine: token counts and cost. No conversations, no project names.
+- Claude Code deletes old transcripts. gpool keeps what was already reported, so the history outlives them.
+- Costs are what the API would charge, as ccusage estimates it, not your subscription bill. Models it has no price for count as $0 and are marked `*`.
+- Days follow each machine's own time zone.
 
 ## Environment variables
 

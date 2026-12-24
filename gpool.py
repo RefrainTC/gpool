@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import concurrent.futures
 import getpass
 import hashlib
 import hmac
@@ -187,6 +188,9 @@ DEFAULT_POOL = {
     "slurm_user": "",          # your user name on Slurm clusters (default: the server's user)
     "auto_add_nodes": True,    # a node reporting from an unknown machine is added as a local host
     "max_gpus_per_project": None,  # one project may hold at most this many GPUs at once (local + Slurm); None = no cap
+    "keep_messages_days": 7,   # messages you sent are deleted after this long
+    "keep_auto_messages_hours": 24,  # automatic reminders ("this machine is idle", ...) are deleted after this long
+    "usage_minutes": None,     # nodes report Claude Code usage (from ccusage) this often; None = off
     "notes": [],               # [{id, scope: global|host|gpu|project|lease, target, text, by, ts, expires}]
     "hosts": {},
 }
@@ -254,7 +258,8 @@ OWNER_FIELDS = {
     "grace_seconds": float, "vram_reserve_gb": float, "kill_unmanaged": "choice:agents,all,none",
 }
 POOL_FIELDS = {"lang": "choice:en,zh", "owner_name": str, "slurm_user": str, "auto_add_nodes": bool,
-               "max_gpus_per_project": "int_or_none"}
+               "max_gpus_per_project": "int_or_none", "keep_messages_days": "positive",
+               "keep_auto_messages_hours": "positive", "usage_minutes": "int_or_none"}
 
 
 def coerce(kind, v):
@@ -268,6 +273,11 @@ def coerce(kind, v):
         return float(v)
     if kind is str:
         return str(v)
+    if kind == "positive":
+        v = float(v)
+        if not 0 < v < 1e6:
+            raise ValueError(tr("must be a positive number", "必须是正数"))
+        return int(v) if v == int(v) else v
     if kind == "int_or_none":
         return None if v in (None, "", "none", "null", "不限") else int(v)
     if kind == "float_or_none":
@@ -295,6 +305,283 @@ def coerce(kind, v):
                 out.append(x)
         return out
     raise ValueError(kind)
+
+
+# ----------------------------------------------------------------------------
+# A small YAML subset, so the settings file needs no third-party package. Block mappings and lists, [a, b], quoted
+# and plain scalars, | and > text, comments. Anything else is an error with a line number, never a guess.
+# ----------------------------------------------------------------------------
+_YAML_PLAIN = re.compile(r"^[^\s\-?:,\[\]{}#&*!|>'\"%@`=~][^\n\r\t]*$")
+_YAML_WORDS = {"null", "true", "false", "yes", "no", "on", "off", "y", "n", "none"}
+_YAML_NUM = re.compile(r"^[-+]?(\d+(\.\d*)?|\.\d+)([eE][-+]?\d+)?$")
+_YAML_KEY = re.compile(r"""^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s"'#\[\]{}&*!|>%@`,][^:]*?)\s*:(?:\s+(.*))?$""")
+
+
+def _yaml_scalar(v):
+    if v is None:
+        return "null"
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        return repr(v)
+    v = str(v)
+    if _YAML_PLAIN.match(v) and v == v.strip() and v.lower() not in _YAML_WORDS and ": " not in v and " #" not in v \
+            and not v.endswith(":") and not v[0].isdigit() and not any(c in v for c in "[]{},"):
+        return v
+    return json.dumps(v, ensure_ascii=False)
+
+
+def yaml_dump(v, ind=0):
+    pad, out = "  " * ind, []
+    items = [(_yaml_scalar(k) + ":", x) for k, x in v.items()] if isinstance(v, dict) else [("-", x) for x in v]
+    for head, x in items:
+        if isinstance(x, dict) and x:
+            body = yaml_dump(x, ind + 1)
+            out.append(f"{pad}- {body.lstrip()}" if head == "-" else f"{pad}{head}\n{body}")
+        elif isinstance(x, (list, tuple)) and any(isinstance(y, (dict, list)) for y in x):
+            out.append(f"{pad}{head}\n{yaml_dump(x, ind + 1)}")
+        elif isinstance(x, (list, tuple)):
+            out.append(f"{pad}{head} [{', '.join(_yaml_scalar(y) for y in x)}]\n")
+        elif isinstance(x, dict):
+            out.append(f"{pad}{head} {{}}\n")
+        elif isinstance(x, str) and "\n" in x and x == x.strip() and "\r" not in x and "\t" not in x:
+            out.append(f"{pad}{head} |-\n" + "".join(f"{pad}  {ln}\n" if ln else "\n" for ln in x.split("\n")))
+        else:
+            out.append(f"{pad}{head} {_yaml_scalar(x)}\n")
+    return "".join(out)
+
+
+def yaml_load(text):
+    raw = str(text).lstrip("\ufeff").splitlines()
+    pos = [0]
+
+    def bad(n, en, zh):
+        raise ValueError(tr(f"YAML line {n + 1}: {en}", f"YAML 第 {n + 1} 行：{zh}"))
+
+    def strip_comment(x):
+        q = None
+        i = 0
+        while i < len(x):
+            c = x[i]
+            if q:
+                if c == "\\" and q == '"':
+                    i += 1
+                elif c == q:
+                    q = None
+            elif c in "\"'" and (i == 0 or x[i - 1] in " [,:-"):
+                q = c
+            elif c == "#" and (i == 0 or x[i - 1] in " \t"):
+                return x[:i].rstrip()
+            i += 1
+        return x.rstrip()
+
+    def peek():
+        """(indent, content) of the next line that has content, or None."""
+        while pos[0] < len(raw):
+            ln = raw[pos[0]]
+            body = strip_comment(ln.lstrip(" "))
+            if body and body != "---":
+                if body[0] == "\t":
+                    bad(pos[0], "use spaces, not tabs, for indentation", "缩进要用空格，不能用 Tab")
+                return len(ln) - len(ln.lstrip(" ")), body
+            pos[0] += 1
+        return None
+
+    def scalar(x, n):
+        x = x.strip()
+        if x[:1] == '"':
+            try:
+                v = json.loads(x)
+            except ValueError:
+                bad(n, "bad double-quoted text", "双引号文本有误")
+            return v
+        if x[:1] == "'":
+            if not re.match(r"^'(?:[^']|'')*'$", x):
+                bad(n, "bad single-quoted text", "单引号文本有误")
+            return x[1:-1].replace("''", "'")
+        if x[:1] == "[":
+            if x[-1:] != "]":
+                bad(n, "write a [list] on one line", "[列表] 要写在一行里")
+            parts = re.findall(r"""\s*("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^,\[\]{}"']+)\s*(?:,|$)""", x[1:-1])
+            if re.sub(r"""\s*("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^,\[\]{}"']+)\s*(?:,|$)""", "", x[1:-1]).strip():
+                bad(n, "cannot read this list", "看不懂这个列表")
+            return [scalar(y, n) for y in parts if y.strip()]
+        if x == "{}":
+            return {}
+        if x[:1] in ("{", "&", "*", "!", "%", "@", "`"):
+            bad(n, f"'{x[0]}' is not supported here; quote the text", f"这里不支持 '{x[0]}'；文本请加引号")
+        if ": " in x or x.endswith(":"):
+            bad(n, "text with ': ' needs quotes", "含有 ': ' 的文本要加引号")
+        low = x.lower()
+        if low in ("", "~", "null"):
+            return None
+        if low in ("true", "false"):
+            return low == "true"
+        if _YAML_NUM.match(x):
+            return int(x) if re.match(r"^[-+]?\d+$", x) else float(x)
+        return x
+
+    def block_text(style, parent, n):
+        if not re.match(r"^[|>][-+]?$", style):
+            bad(n, "cannot read this text block", "看不懂这个文本块")
+        lines, ind = [], None
+        while pos[0] < len(raw):
+            ln = raw[pos[0]]
+            k = len(ln) - len(ln.lstrip(" "))
+            if ln.strip():
+                if k <= parent:
+                    break
+                ind = k if ind is None else ind
+                if k < ind:
+                    bad(pos[0], "wrong indentation", "缩进不对")
+            lines.append(ln[ind or 0:] if ln.strip() else "")
+            pos[0] += 1
+        while lines and not lines[-1]:
+            lines.pop()
+        txt = "\n".join(lines) if style[0] == "|" else re.sub(r"(?<!\n)\n(?!\n)", " ", "\n".join(lines))
+        return txt if style.endswith("-") or not txt else txt + "\n"
+
+    def value(rest, ind, n, in_map):
+        if rest is None or rest == "":
+            nx = peek()
+            if nx and (nx[0] > ind or (in_map and nx[0] == ind and re.match(r"^-(\s|$)", nx[1]))):
+                return node(nx[0])
+            return None
+        if rest[0] in "|>":
+            return block_text(rest, ind, n)
+        v = scalar(rest, n)
+        nx = peek()
+        if nx and nx[0] > ind:
+            bad(pos[0], "unexpected indentation (use | for text of several lines)", "多余的缩进（多行文本请用 |）")
+        return v
+
+    def node(ind):
+        first = peek()[1]
+        if re.match(r"^-(\s|$)", first):
+            out = []
+            while True:
+                nx = peek()
+                if not nx or nx[0] < ind or (nx[0] == ind and not re.match(r"^-(\s|$)", nx[1])):
+                    return out
+                if nx[0] != ind:
+                    bad(pos[0], "wrong indentation", "缩进不对")
+                n, body = pos[0], nx[1][1:]
+                rest = body.strip()
+                if rest and rest[0] not in "\"'[{|>" and _YAML_KEY.match(rest) or re.match(r"^([\"']).*\1\s*:(\s|$)", rest):
+                    k = ind + 1 + len(body) - len(body.lstrip())   # "- key: v" starts a mapping: re-read it as one
+                    raw[n] = " " * k + raw[n][k:]
+                    out.append(node(k))
+                else:
+                    pos[0] += 1
+                    out.append(value(rest, ind, n, False))
+        out = {}
+        while True:
+            nx = peek()
+            if not nx or nx[0] < ind:
+                return out
+            n = pos[0]
+            if nx[0] != ind:
+                bad(n, "wrong indentation", "缩进不对")
+            m = _YAML_KEY.match(nx[1])
+            if not m:
+                bad(n, "expected 'key: value'", "应该是 '键: 值'")
+            k = scalar(m.group(1), n) if m.group(1)[0] in "\"'" else m.group(1).strip()
+            if k in out:
+                bad(n, f"'{k}' appears twice", f"'{k}' 重复了")
+            pos[0] += 1
+            out[k] = value(m.group(2), ind, n, True)
+
+    nx = peek()
+    if not nx:
+        return {}
+    v = node(nx[0])
+    if peek():
+        bad(pos[0], "wrong indentation", "缩进不对")
+    return v
+
+
+# ----------------------------------------------------------------------------
+# Claude Code usage: every machine runs its own ccusage and reports days × models; the server adds them up
+# ----------------------------------------------------------------------------
+USAGE_KEYS = ("in", "out", "cw", "cr", "cost")   # input, output, cache write, cache read tokens; US dollars
+DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def find_ccusage():
+    """(command, PATH) for ccusage. Never downloads anything: it has to be installed, or left in npx's cache."""
+    home = Path.home()
+    dirs = [str(home / ".local/bin"), str(home / ".bun/bin"), str(home / ".npm-global/bin"), "/opt/homebrew/bin", "/usr/local/bin"]
+    dirs += sorted((str(p) for p in home.glob(".nvm/versions/node/*/bin")), reverse=True)
+    path = os.pathsep.join([os.environ.get("PATH", "")] + dirs)
+    conf = load_client_conf().get("ccusage")
+    if conf:
+        return (conf if isinstance(conf, list) else shlex.split(str(conf))), path
+    exe = shutil.which("ccusage", path=path)
+    if not exe:
+        cached = sorted(home.glob(".npm/_npx/*/node_modules/.bin/ccusage"), key=lambda p: p.stat().st_mtime)
+        exe = str(cached[-1]) if cached else None
+    return ([exe] if exe else None), path
+
+
+def parse_ccusage(d):
+    """`ccusage claude daily --json --breakdown` → {day: {model: {in, out, cw, cr, cost[, unpriced]}}}"""
+    days = {}
+    for r in d.get("daily") or []:
+        day = str(r.get("date") or r.get("period") or "")
+        if not DAY_RE.match(day):
+            continue
+        rows = r.get("modelBreakdowns") or [dict(r, modelName=tr("(all models)", "（全部模型）"), cost=r.get("totalCost"))]
+        for m in rows:
+            e = days.setdefault(day, {}).setdefault(str(m.get("modelName") or "?"), dict.fromkeys(USAGE_KEYS, 0))
+            for k, src in (("in", "inputTokens"), ("out", "outputTokens"), ("cw", "cacheCreationTokens"),
+                           ("cr", "cacheReadTokens"), ("cost", "cost")):
+                e[k] += m.get(src) or 0
+            if m.get("missingPricing") or (not m.get("cost") and (m.get("outputTokens") or 0) > 0):
+                e["unpriced"] = True
+    return days
+
+
+def collect_usage(since_days=None, timeout=300):
+    cmd, path = find_ccusage()
+    if not cmd:
+        raise RuntimeError(tr("ccusage not found: install it with `npm install -g ccusage`, or set \"ccusage\" in client.json",
+                              "没找到 ccusage：用 `npm install -g ccusage` 安装，或在 client.json 里写 \"ccusage\""))
+    args = ["daily", "--json", "--breakdown"]
+    if since_days:
+        args += ["--since", time.strftime("%Y%m%d", time.localtime(now() - since_days * 86400))]
+    err = ""
+    for pre in (["claude"], []):   # ccusage 18 and older has no `claude` subcommand (it only knows Claude Code)
+        r = subprocess.run(cmd + pre + args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           timeout=timeout, env=dict(os.environ, PATH=path, NO_COLOR="1"),
+                           preexec_fn=(lambda: os.nice(10)) if hasattr(os, "nice") else None)
+        if r.returncode == 0:
+            try:
+                return parse_ccusage(json.loads(r.stdout.decode("utf-8", "replace")))
+            except ValueError:
+                err = "not JSON"
+        else:
+            err = r.stderr.decode("utf-8", "replace").strip()[-200:]
+    raise RuntimeError(f"ccusage: {err}")
+
+
+def usage_loop(c, args, minutes):
+    """Runs in the node daemon. `minutes` is a one-item list the main loop keeps in step with the pool's usage_minutes."""
+    last, full, said = 0, False, None
+    while True:
+        m = minutes[0]
+        if m and now() - last >= m * 60:
+            last = now()
+            try:
+                days = collect_usage(3 if full else None)
+                r = c.post("/api/usage", {"host": args.host, "hostname": socket.gethostname(), "days": days}, timeout=20)
+                full = full or bool(r.get("ok"))
+                msg = None if r.get("ok") else str(r.get("error"))
+            except Exception as e:
+                msg = str(e)
+            if msg != said:
+                print(f"[node] usage: {msg or 'reported'}", flush=True)
+                said = msg
+        time.sleep(15)
 
 
 # ----------------------------------------------------------------------------
@@ -493,10 +780,19 @@ class Pool:
         self.idle_notified: dict = {}
         self.stats_cache = (0, None)
         self.removed_waiters: set = set()
+        self.usage_path = state_dir / "usage.json"
+        self.usage: dict = {}        # machine -> {"ts", "hostname", "days": {day: {model: {in, out, cw, cr, cost}}}}
         self._agents_dirty = 0.0
         self._load_state()
         self._load_history()
         self._load_events()
+        try:
+            self.usage = json.loads(self.usage_path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            pass
+        except Exception:   # keep the damaged file: the next report would overwrite the history in it
+            traceback.print_exc()
+            self.usage_path.replace(self.usage_path.with_suffix(".damaged"))
 
     # ---------- persistence ----------
     def _load_conf(self):
@@ -1334,6 +1630,276 @@ class Pool:
                 out["message"] = self.send_message(n["scope"], n["target"], n["text"], by=self.owner_name(), note_id=n["id"])
             return out
 
+    # ---------- settings as one YAML file: the same fields the dashboard edits, for people and agents ----------
+    NOTE_FIELDS = ("id", "scope", "target", "text", "expires")
+
+    def config_view(self):
+        """What the file holds. No tokens or passwords (those are in server.json), no lending mode (`gpool mark`)."""
+        hosts = {}
+        for hid, h in self.hosts.items():
+            d = {"kind": h["kind"]}
+            d.update((k, h.get(k)) for k in POLICY_FIELDS if k in h and k != "notes")
+            if h["kind"] == "slurm":
+                d["gpus_per_node"] = h.get("gpus_per_node")
+            else:
+                d["lend"] = "owner" in h
+                if "owner" in h:
+                    d["owner"] = {k: h["owner"].get(k) for k in OWNER_FIELDS}
+            hosts[hid] = d
+        notes = []
+        for n in self.conf.get("notes", []):
+            if n["scope"] != "lease" and self.note_active(n):   # task notes come and go with the tasks
+                d = {k: n.get(k) for k in self.NOTE_FIELDS}
+                if n.get("expires"):
+                    d["expires"] = time.strftime("%Y-%m-%d %H:%M", time.localtime(float(n["expires"])))
+                notes.append(d)
+        return json.loads(json.dumps({"pool": {k: self.conf.get(k) for k in POOL_FIELDS}, "hosts": hosts, "notes": notes}))
+
+    def config_export(self):
+        with self.lock:
+            v = self.config_view()
+            rev = hashlib.sha256(json.dumps(v, sort_keys=True).encode()).hexdigest()[:12]
+            head = tr("""# gpool settings: the same things the dashboard's Settings and notes change.
+# Edit, then:  gpool config apply FILE --dry-run   (shows the changes)   and   gpool config apply FILE
+# - Leave out what you don't want to change: missing keys, machines and sections stay as they are.
+# - notes is the exception: if the section is there it is the whole list, so a note you remove is deleted.
+#   A note without an id is new. scope: global | host | gpu | project; target: machine, machine/index or project.
+# - A new machine under hosts is added. To remove one: gpool host rm NAME.
+# - revision guards against overwriting newer changes: if apply refuses, export again and redo the edit.
+""", """# gpool 设置：和面板的「设置」、备注改的是同一份东西。
+# 改完后：  gpool config apply 文件 --dry-run   （只看会改什么）   再   gpool config apply 文件
+# - 不想改的可以删掉：没写的字段、机器、整节都保持原样。
+# - notes 例外：写了这一节就代表完整列表，删掉的备注会被删除。
+#   没有 id 的是新备注。scope：global | host | gpu | project；target：机器、机器/编号 或项目名。
+# - hosts 下写新机器就会添加。移除机器用：gpool host rm 名字。
+# - revision 用来防止覆盖别人更新的修改：如果 apply 拒绝，重新导出再改。
+""")
+            return {"ok": True, "revision": rev, "config": v, "yaml": head + yaml_dump(dict({"revision": rev}, **v))}
+
+    def config_apply(self, body):
+        """Validate the whole file, list the changes, then apply all of them or (error, dry_run) none."""
+        try:
+            new = yaml_load(body["yaml"]) if "yaml" in body else body.get("config")
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        if not isinstance(new, dict):
+            return {"ok": False, "error": tr("the file must be a mapping (pool, hosts, notes)", "文件应该是一组 键: 值（pool、hosts、notes）")}
+        with self.lock:
+            cur = self.config_export()
+            rev = new.get("revision")
+            if not body.get("force") and str(rev) != cur["revision"]:
+                return {"ok": False, "stale": True, "error": tr(
+                    "the settings changed since this file was exported" if rev else "the file has no revision",
+                    "导出之后设置又被改过" if rev else "文件里没有 revision") + tr(
+                    ": run `gpool config export` again and redo your edit (or --force)",
+                    "：重新运行 `gpool config export` 再改（或加 --force）")}
+            conf = json.loads(json.dumps(self.conf))   # work on a copy
+            changes, errs = [], []
+
+            def put(d, key, kind, v, path):
+                try:
+                    if isinstance(v, dict) or (isinstance(v, list) and kind not in ("strlist", "intlist_or_none")):
+                        raise ValueError(tr("wrong type", "类型不对"))
+                    if kind is bool and not isinstance(v, bool):
+                        raise ValueError(tr("must be true or false", "只能是 true 或 false"))
+                    if kind is str and v is None:
+                        v = ""
+                    v = coerce(kind, v)
+                except (ValueError, TypeError) as e:
+                    errs.append(f"{path}: {e}")
+                    return
+                if d.get(key) != v:
+                    changes.append({"path": path, "old": d.get(key), "new": v})
+                    d[key] = v
+
+            def section(v, path):
+                if v is None or isinstance(v, dict):
+                    return v or {}
+                errs.append(f"{path}: " + tr("must be a mapping", "应该是一组 键: 值"))
+                return {}
+            for k in new:
+                if k not in ("revision", "pool", "hosts", "notes"):
+                    errs.append(f"{k}: " + tr("unknown section", "没有这一节"))
+            for k, v in section(new.get("pool"), "pool").items():
+                if k in POOL_FIELDS:
+                    put(conf, k, POOL_FIELDS[k], v, f"pool.{k}")
+                else:
+                    errs.append(f"pool.{k}: " + tr("unknown setting", "没有这个设置"))
+            for name, f in section(new.get("hosts"), "hosts").items():
+                f = dict(section(f, f"hosts.{name}"))
+                h = conf["hosts"].get(name)
+                if h is None:
+                    try:
+                        if clean_host_id(name) != name:
+                            raise ValueError(tr(f"use the name {clean_host_id(name)}", f"名字请写成 {clean_host_id(name)}"))
+                        h = new_host(name, f.get("kind") or "local", label=name)
+                    except ValueError as e:
+                        errs.append(f"hosts.{name}: {e}")
+                        continue
+                    if h["kind"] == "local":
+                        h["hostnames"] = [name]
+                    conf["hosts"][name] = h
+                    changes.append({"path": f"hosts.{name}", "old": None, "new": tr("(new machine)", "（新机器）")})
+                if f.pop("kind", h["kind"]) != h["kind"]:
+                    errs.append(f"hosts.{name}.kind: " + tr("cannot be changed; remove the machine and add it again", "不能改；先移除再重新添加"))
+                if "lend" in f:
+                    on = f.pop("lend")
+                    if not isinstance(on, bool) or (on and h["kind"] != "local"):
+                        errs.append(f"hosts.{name}.lend: " + tr("true or false, local machines only", "只能是 true 或 false，且只用于本地机器"))
+                    elif on != ("owner" in h):
+                        set_lending(h, on)
+                        changes.append({"path": f"hosts.{name}.lend", "old": not on, "new": on})
+                for k, v in section(f.pop("owner", None), f"hosts.{name}.owner").items():
+                    if k in OWNER_FIELDS and "owner" in h:
+                        put(h["owner"], k, OWNER_FIELDS[k], v, f"hosts.{name}.owner.{k}")
+                    else:
+                        errs.append(f"hosts.{name}.owner.{k}: " + (tr("unknown setting", "没有这个设置") if "owner" in h
+                                                                    else tr("set lend: true first", "先写 lend: true")))
+                for k, v in f.items():
+                    if k == "gpus_per_node" and h["kind"] == "slurm":
+                        put(h, k, "int_or_none", v, f"hosts.{name}.{k}")
+                    elif k in POLICY_FIELDS and k != "notes":
+                        put(h, k, POLICY_FIELDS[k], v, f"hosts.{name}.{k}")
+                    else:
+                        errs.append(f"hosts.{name}.{k}: " + tr("unknown setting", "没有这个设置"))
+            if "notes" in new:
+                self._config_notes(conf, new["notes"], changes, errs)
+            if errs:
+                return {"ok": False, "error": "; ".join(errs[:8]), "errors": errs}
+            if changes and not body.get("dry_run"):
+                self.conf = conf
+                set_lang(conf.get("lang"))
+                self.save_conf()
+                self.event("policy", tr(f"settings file applied: {len(changes)} change(s): ", f"应用了设置文件，{len(changes)} 处修改：")
+                           + ", ".join(c["path"] for c in changes[:6]) + (" …" if len(changes) > 6 else ""))
+            return {"ok": True, "changes": changes, "dry_run": bool(body.get("dry_run")),
+                    "revision": self.config_export()["revision"]}
+
+    def _config_notes(self, conf, notes, changes, errs):
+        if not isinstance(notes, list) and notes is not None:
+            errs.append("notes: " + tr("must be a list", "应该是列表"))
+            return
+        shown = {n["id"]: n for n in conf["notes"] if n["scope"] != "lease" and self.note_active(n)}
+        keep, seen = [n for n in conf["notes"] if n["id"] not in shown], set()
+        for i, d in enumerate(notes or []):
+            path = f"notes[{i + 1}]"
+            if not isinstance(d, dict) or set(d) - set(self.NOTE_FIELDS):
+                errs.append(f"{path}: " + tr("only id, scope, target, text, expires", "只能有 id、scope、target、text、expires"))
+                continue
+            old = shown.get(d.get("id"))
+            if (d.get("id") and not old) or d.get("id") in seen:
+                errs.append(f"{path}: " + tr(f"no such note (or twice): {d['id']}; leave id out for a new note",
+                                             f"没有这条备注（或重复）：{d['id']}；新备注不要写 id"))
+                continue
+            seen.add(d.get("id") or object())
+            try:
+                m = dict(old or {}, **{k: v for k, v in d.items() if k in ("scope", "target", "text")})
+                sc = m.get("scope") or "global"
+                if sc == "lease":
+                    raise ValueError(tr("task notes are not kept in the file", "任务备注不写在文件里"))
+                tgt, hosts = str(m.get("target") or ""), conf["hosts"]
+                if sc in ("host", "gpu") and tgt.partition("/")[0] in hosts:   # also a machine this same file adds
+                    if sc == "gpu" and not re.match(r"^[^/]+/\d+$", tgt) or sc == "host" and "/" in tgt:
+                        raise ValueError(tr("write a GPU as machine/index", "卡的写法：机器/编号"))
+                else:
+                    tgt = self._check_target(sc, tgt)
+                text = str(m.get("text") or "").strip()
+                if not text or len(text) > 2000:
+                    raise ValueError(tr("text must be 1 to 2000 characters", "内容要有 1 到 2000 个字符"))
+                exp = old.get("expires") if old else None
+                if "expires" in d:
+                    was = time.strftime("%Y-%m-%d %H:%M", time.localtime(float(exp))) if exp else None
+                    if d["expires"] in (None, ""):
+                        exp = None
+                    elif str(d["expires"]) != was:
+                        exp = time.mktime(time.strptime(str(d["expires"]), "%Y-%m-%d %H:%M"))
+            except ValueError as e:
+                errs.append(f"{path}: {e}")
+                continue
+            n = dict(old or {"id": new_id("N"), "by": self.owner_name(), "ts": now()}, scope=sc, target=tgt, text=text, expires=exp)
+            if n != old:
+                if old:
+                    n["edited"] = now()
+                changes.append({"path": f"notes.{old['id']}" if old else "notes", "old": old and old["text"], "new": text
+                                if not old or old["text"] != text else f"{text} [{sc} {tgt}, {d.get('expires')}]"})
+            keep.append(n)
+        for nid, n in shown.items():
+            if nid not in seen:
+                changes.append({"path": f"notes.{nid}", "old": n["text"], "new": None})
+        conf["notes"] = keep
+
+    # ---------- Claude Code usage ----------
+    def usage_report(self, body):
+        days = body.get("days")
+        if not isinstance(days, dict):
+            return {"ok": False, "error": "days missing"}
+        with self.lock:
+            hid = self.resolve_host(body.get("host")) or self.host_of_hostname(body.get("hostname"))
+            try:
+                hid = hid or clean_host_id(body.get("host") or body.get("hostname"))
+            except ValueError as e:
+                return {"ok": False, "error": str(e)}
+            if hid not in self.usage and len(self.usage) >= 100:
+                return {"ok": False, "error": "too many machines"}
+            clean = {}
+            try:
+                for day, models in days.items():
+                    if not DAY_RE.match(day):
+                        raise ValueError(day)
+                    clean[day] = {str(m)[:80]: dict({k: (float if k == "cost" else int)(e.get(k) or 0) for k in USAGE_KEYS},
+                                                    **({"unpriced": True} if e.get("unpriced") else {}))
+                                  for m, e in list(models.items())[:50]}
+            except (AttributeError, TypeError, ValueError) as e:
+                return {"ok": False, "error": f"bad usage data: {e}"}
+            u = self.usage.setdefault(hid, {"days": {}})
+            size = lambda ms: sum(e["in"] + e["out"] + e["cw"] + e["cr"] for e in ms.values())
+            for day, models in clean.items():
+                # Claude Code deletes old transcripts, so a later report can hold less of a day: keep the fuller one
+                if size(models) >= size(u["days"].get(day, {})):
+                    u["days"][day] = models
+            u.update(ts=now(), hostname=str(body.get("hostname") or "")[:80])
+            atomic_write_json(self.usage_path, self.usage)
+            return {"ok": True, "host": hid, "days": len(clean)}
+
+    def usage_forget(self, name):
+        with self.lock:
+            if name not in self.usage:
+                return {"ok": False, "error": tr(f"no usage from {name}", f"没有 {name} 的用量")}
+            del self.usage[name]
+            atomic_write_json(self.usage_path, self.usage)
+            return {"ok": True, "host": name}
+
+    def usage_view(self, days=30):
+        """Per machine and combined: totals, per model, per day. days=0: everything."""
+        with self.lock:
+            today = time.strftime("%Y-%m-%d")
+            since = time.strftime("%Y-%m-%d", time.localtime(now() - (days - 1) * 86400)) if days else ""
+
+            def add(d, e):
+                for k in USAGE_KEYS:
+                    d[k] = d.get(k, 0) + e[k]
+                if e.get("unpriced"):
+                    d["unpriced"] = True
+
+            def blank():
+                return {"total": dict.fromkeys(USAGE_KEYS, 0), "today": dict.fromkeys(USAGE_KEYS, 0), "models": {}, "days": {}}
+            allv, hosts = blank(), {}
+            for hid, u in sorted(self.usage.items()):
+                v = hosts[hid] = dict(blank(), ts=u.get("ts"), first=min(u["days"], default=None))
+                for day, models in u["days"].items():
+                    if day < since:
+                        continue
+                    for m, e in models.items():
+                        for x in (v, allv):
+                            add(x["total"], e)
+                            add(x["models"].setdefault(m, {}), e)
+                            add(x["days"].setdefault(day, {}), e)
+                            if day == today:
+                                add(x["today"], e)
+            first = min((h["first"] for h in hosts.values() if h["first"]), default=today)
+            return {"ok": True, "since": max(since, min(first, today)),
+                    "today": today, "range": days, "all": allv, "hosts": hosts, "minutes": self.conf.get("usage_minutes")}
+
     # ---------- agent registry ----------
     @staticmethod
     def agent_key(holder, session):
@@ -1440,6 +2006,7 @@ class Pool:
              "text": text, "note_id": None, "auto": "idle" if auto else None, "delivered": {}, "replies": [],
              "shown_leases": [], "recipients": recips}
         self.messages.append(m)
+        self.prune_messages(t)
         self.idle_notified[hid] = t
         self.event("message", tr(f"{'auto-' if auto else ''}broadcast: {hid} is idle → {len(recips)} agent(s)",
                                  f"{'自动' if auto else ''}广播 {hid} 空闲给 {len(recips)} 个 Agent"))
@@ -1778,6 +2345,35 @@ class Pool:
                     add(r.get("holder"), r.get("session"), None, r.get("project"))
         return list(rs.values())
 
+    def prune_messages(self, t):
+        """Old messages go. So do automatic reminders that a newer one of the same kind about the same thing replaces:
+        an agent back from a break should not read ten outdated "this machine is idle". Replied-to ones stay."""
+        keep_h = float(self.conf.get("keep_auto_messages_hours") or 24)
+        keep_d = float(self.conf.get("keep_messages_days") or 7)
+        seen, out = set(), []
+        for m in reversed(self.messages):
+            auto = m.get("by") == "gpool"
+            if m["ts"] < t - (keep_h * 3600 if auto else keep_d * 86400):
+                continue
+            if auto and not m.get("replies") and (m.get("auto") or m["scope"]) != "demand":
+                key = (m.get("auto") or m["scope"], m["scope"], m.get("target"))
+                if key in seen:
+                    continue
+                seen.add(key)
+            out.append(m)
+        out = out[:300][::-1]
+        if len(out) == len(self.messages):
+            return False
+        self.messages = out
+        return True
+
+    def delete_messages(self, ids=None, auto=False):
+        with self.lock:
+            n = len(self.messages)
+            self.messages = [m for m in self.messages if not (m["id"] in (ids or ()) or (auto and m.get("by") == "gpool"))]
+            self.save_state()
+            return {"ok": True, "deleted": n - len(self.messages)}
+
     def send_message(self, scope, target, text, by=None, note_id=None):
         t = now()
         by = by or self.owner_name()
@@ -1787,8 +2383,7 @@ class Pool:
              "note_id": note_id, "recipients": self.recipients(scope, target), "delivered": {},
              "replies": [], "shown_leases": []}
         self.messages.append(m)
-        cut = t - 7 * 86400
-        self.messages = [x for x in self.messages if x["ts"] >= cut][-300:]
+        self.prune_messages(t)
         who = tr(", ", "、").join(r["holder"] for r in m["recipients"]) or tr("(no matching agent right now)", "（现在没有相关 Agent 在跑）")
         self.event("message", tr(f"message [{self.note_label(m)}] to {who}: {text[:60]}", f"发消息［{self.note_label(m)}］给 {who}：{text[:60]}"))
         self.save_state()
@@ -2086,6 +2681,8 @@ class Pool:
             if len(keep) != len(notes):
                 self.conf["notes"] = keep
                 self.save_conf()
+            if self.prune_messages(t):
+                changed = True
             if t - self.last_hist >= HIST_STEP:
                 self.last_hist = t
                 try:
@@ -2457,7 +3054,7 @@ class Pool:
             mode = oc.get("kill_unmanaged") or "none"
             if st and st.get("preempt") and mode in ("agents", "all"):
                 ku = {"mode": mode, "grace": float(oc.get("grace_seconds", 20)), "reason": st["reason"]}
-            return {"ok": True, "host": hid, "kill": kill, "kill_unmanaged": ku}
+            return {"ok": True, "host": hid, "kill": kill, "kill_unmanaged": ku, "usage_minutes": self.conf.get("usage_minutes")}
 
     # ---------- status snapshot ----------
     def brief(self, host):
@@ -2516,6 +3113,7 @@ class Pool:
                 hosts.append(d)
             leases = sorted(self.leases.values(), key=lambda l: -l["created"])
             return {
+                **{k: self.conf.get(k) for k in POOL_FIELDS},
                 "version": VERSION, "now": t, "pool_notes": self.conf.get("pool_notes", ""),
                 "slurm_user": self.slurm_user(), "lang": LANG, "owner_name": self.conf.get("owner_name") or "",
                 "auto_add_nodes": self.conf.get("auto_add_nodes", True),
@@ -2703,51 +3301,68 @@ def parse_remote_sys(txt):
     return out
 
 
+def _poll_one(item):
+    hid, h = item
+    try:
+        return hid, h, poll_slurm_host(h), None
+    except Exception as e:
+        return hid, h, None, e
+
+
 def slurm_loop(pool: Pool, stop: threading.Event):
     while not stop.is_set():
-        for hid, h in list(pool.hosts.items()):
-            if h.get("kind") != "slurm" or not h.get("enabled", True):
-                continue
-            try:
-                data = poll_slurm_host(h)
-                with pool.lock:
-                    if hid not in pool.hosts:
-                        continue
-                    prev = pool.slurm.get(hid) or {}
-                    if prev and not prev.get("ok"):
-                        pool.event("node", tr(f"{hid} Slurm status is back", f"{hid} Slurm 状态恢复"), host=hid)
-                    sy = data.pop("sys_raw", {}) or {}
-                    ticks = sy.pop("cpu_ticks", None)
-                    pt = (prev.get("sys") or {}).get("_ticks")
-                    if ticks and pt and len(ticks) >= 5:
-                        idle = (ticks[3] + ticks[4]) - (pt[3] + pt[4])
-                        tot = sum(ticks[:8]) - sum(pt[:8])
-                        if tot > 0:
-                            sy["cpu"] = round(100 * (1 - idle / tot), 1)
-                    sy["_ticks"] = ticks
-                    t = now()
-                    pool.slurm[hid] = {"ts": t, "ok": True, "err": None, "sys": sy, **data}
-                    if not h.get("gpu_name"):
-                        model = next((g.get("model") for g in data.get("gpus", []) if g.get("model")), None)
-                        if model:
-                            h["gpu_name"] = model
-                    for g in data.get("gpus", []):
-                        pool.live.setdefault(f"{hid}/{g['index']}", collections.deque(maxlen=LIVE_KEEP)).append(
-                            [t, g.get("util"), g.get("mem_used"), g.get("temp"), g.get("power")])
-                    if sy.get("mem_total"):
-                        pool.host_live.setdefault(hid, collections.deque(maxlen=LIVE_KEEP)).append(
-                            [t, sy.get("cpu"), sy.get("mem_used"), sy.get("mem_total"), (sy.get("load") or [None])[0]])
-            except Exception as e:
-                with pool.lock:
-                    prev = pool.slurm.get(hid) or {}
-                    if prev.get("ok", True):
-                        pool.event("node", tr(f"{hid}: cannot get Slurm status: {e}", f"{hid} Slurm 状态获取失败：{e}"), host=hid)
-                    pool.slurm[hid] = {**prev, "ok": False, "err": str(e)[:200], "err_ts": now()}
+        slurm_poll_once(pool)
         try:
             pool.housekeep()
         except Exception:
             traceback.print_exc()
         stop.wait(SLURM_POLL)
+
+
+def slurm_poll_once(pool: Pool):
+    """Poll every cluster at the same time, so one that hangs (VPN down, slow login node) can't delay the rest."""
+    todo = [(hid, h) for hid, h in list(pool.hosts.items()) if h.get("kind") == "slurm" and h.get("enabled", True)]
+    polled = []
+    if todo:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(todo)) as ex:
+            polled = list(ex.map(_poll_one, todo))
+    for hid, h, data, err in polled:
+        try:
+            if err is not None:
+                raise err
+            with pool.lock:
+                if hid not in pool.hosts:
+                    continue
+                prev = pool.slurm.get(hid) or {}
+                if prev and not prev.get("ok"):
+                    pool.event("node", tr(f"{hid} Slurm status is back", f"{hid} Slurm 状态恢复"), host=hid)
+                sy = data.pop("sys_raw", {}) or {}
+                ticks = sy.pop("cpu_ticks", None)
+                pt = (prev.get("sys") or {}).get("_ticks")
+                if ticks and pt and len(ticks) >= 5:
+                    idle = (ticks[3] + ticks[4]) - (pt[3] + pt[4])
+                    tot = sum(ticks[:8]) - sum(pt[:8])
+                    if tot > 0:
+                        sy["cpu"] = round(100 * (1 - idle / tot), 1)
+                sy["_ticks"] = ticks
+                t = now()
+                pool.slurm[hid] = {"ts": t, "ok": True, "err": None, "sys": sy, **data}
+                if not h.get("gpu_name"):
+                    model = next((g.get("model") for g in data.get("gpus", []) if g.get("model")), None)
+                    if model:
+                        h["gpu_name"] = model
+                for g in data.get("gpus", []):
+                    pool.live.setdefault(f"{hid}/{g['index']}", collections.deque(maxlen=LIVE_KEEP)).append(
+                        [t, g.get("util"), g.get("mem_used"), g.get("temp"), g.get("power")])
+                if sy.get("mem_total"):
+                    pool.host_live.setdefault(hid, collections.deque(maxlen=LIVE_KEEP)).append(
+                        [t, sy.get("cpu"), sy.get("mem_used"), sy.get("mem_total"), (sy.get("load") or [None])[0]])
+        except Exception as e:
+            with pool.lock:
+                prev = pool.slurm.get(hid) or {}
+                if prev.get("ok", True):
+                    pool.event("node", tr(f"{hid}: cannot get Slurm status: {e}", f"{hid} Slurm 状态获取失败：{e}"), host=hid)
+                pool.slurm[hid] = {**prev, "ok": False, "err": str(e)[:200], "err_ts": now()}
 
 
 def housekeep_loop(pool: Pool, stop: threading.Event):
@@ -2784,7 +3399,7 @@ def app_tarball() -> bytes:
 
 # ---------- HTTP ----------
 
-OWNER_ONLY = re.compile(r"^/api/(hosts(/[\w.*-]+/(mode|policy|advertise))?|notes(/\w+)?|messages|waiters/\w+/move"
+OWNER_ONLY = re.compile(r"^/api/(hosts(/[\w.*-]+/(mode|policy|advertise))?|notes(/\w+)?|messages(/delete)?|usage/forget|config|waiters/\w+/move"
                         r"|lease/\w+/stop|pool|join|password)$")
 MAX_BODY = 1 << 20
 
@@ -2875,6 +3490,10 @@ def make_handler(pool: Pool):
                 if path == "/api/stats":
                     with pool.lock:
                         return self._send(200, pool.stats())
+                if path == "/api/config":
+                    return self._send(200, pool.config_export())
+                if path == "/api/usage":
+                    return self._send(200, pool.usage_view(max(0, min(3660, int((q.get("days") or ["30"])[0])))))
                 if path == "/api/notes":
                     with pool.lock:
                         return self._send(200, {"ok": True, "notes": pool.notes_public(
@@ -2968,6 +3587,14 @@ def make_handler(pool: Pool):
                 if path == "/api/messages":
                     return self._send(200, pool.add_note(dict(body, save=False, notify=True))
                                       if body.get("scope") != "agent" else pool.add_note(body))
+                if path == "/api/messages/delete":
+                    return self._send(200, pool.delete_messages(body.get("ids"), bool(body.get("auto"))))
+                if path == "/api/config":
+                    return self._send(200, pool.config_apply(body))
+                if path == "/api/usage":
+                    return self._send(200, pool.usage_report(body))
+                if path == "/api/usage/forget":
+                    return self._send(200, pool.usage_forget(body.get("host")))
                 if path == "/api/inbox":
                     return self._send(200, pool.inbox(body.get("holder") or "?", body.get("session"),
                                                       via=body.get("via") or "cli", mark=body.get("mark", True)))
@@ -3990,7 +4617,98 @@ def write_client_conf(upd):
     atomic_write_json(p, cfg, private=True)
 
 
+def cmd_config_file(args):
+    act, rest = args.kv[0], args.kv[1:]
+    c = Client()
+    if act == "export":
+        r = c.get("/api/config")
+        if not r.get("ok"):
+            raise SystemExit(f"gpool config export: {r.get('error')}")
+        out = json.dumps(dict({"revision": r["revision"]}, **r["config"]), ensure_ascii=False, indent=2) + "\n" if args.json else r["yaml"]
+        if rest and rest[0] != "-":
+            Path(rest[0]).expanduser().write_text(out, encoding="utf-8")
+            print(tr(f"wrote {rest[0]}; edit it, then: gpool config apply {rest[0]} --dry-run",
+                     f"已写入 {rest[0]}；改完后运行：gpool config apply {rest[0]} --dry-run"))
+        else:
+            sys.stdout.write(out)
+        return
+    if not rest:
+        raise SystemExit(tr("usage: gpool config apply FILE [--dry-run]", "用法：gpool config apply 文件 [--dry-run]"))
+    if not args.dry_run:
+        owner_guard(args, "config apply")
+    text = sys.stdin.read() if rest[0] == "-" else Path(rest[0]).expanduser().read_text(encoding="utf-8")
+    r = c.post("/api/config", {"yaml": text, "dry_run": args.dry_run, "force": args.force}, owner=True)
+    if not r.get("ok"):
+        raise SystemExit("gpool config apply: " + tr("nothing was changed. ", "什么都没改。") + "\n  ".join([""] + (r.get("errors") or [str(r.get("error"))])))
+    short = lambda v: tr("(none)", "（无）") if v is None else json.dumps(v, ensure_ascii=False)
+    for ch in r["changes"]:
+        print(f"  {ch['path']}: {short(ch['old'])} → {short(ch['new'])}")
+    n = len(r["changes"])
+    print(tr("no changes", "没有变化") if not n else tr(f"{n} change(s), not applied (dry run)", f"{n} 处修改，还没应用（dry run）") if args.dry_run
+          else tr(f"applied {n} change(s)", f"已应用 {n} 处修改"))
+
+
+def fmt_tok(n):
+    for div, u in ((1e9, "B"), (1e6, "M"), (1e3, "K")):
+        if n >= div:
+            return f"{n / div:.1f}{u}"
+    return str(int(n))
+
+
+def cmd_usage(args):
+    """Claude Code usage of all machines together and of each one."""
+    c = Client()
+    if args.action == "push":
+        c.identify = False
+        try:
+            days = collect_usage()
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
+            raise SystemExit(f"gpool usage push: {e}")
+        r = c.post("/api/usage", {"host": args.host, "hostname": socket.gethostname(), "days": days}, timeout=20)
+        if not r.get("ok"):
+            raise SystemExit(f"gpool usage push: {r.get('error')}")
+        print(tr(f"reported {r['days']} day(s) as {r['host']}", f"已上报 {r['days']} 天的用量，机器名 {r['host']}"))
+        return
+    if args.action == "forget":
+        owner_guard(args, "usage forget")
+        r = c.post("/api/usage/forget", {"host": args.host}, owner=True)
+        print(tr(f"forgot the usage of {args.host}", f"已删除 {args.host} 的用量记录") if r.get("ok") else r.get("error"))
+        return
+    r = c.get(f"/api/usage?days={args.days}")
+    if args.json:
+        print(json.dumps(r, ensure_ascii=False, indent=2))
+        return
+    if not r["hosts"]:
+        print(tr("No usage yet. On each machine: `gpool usage push`; or let the nodes do it: `gpool config usage_minutes=60`.",
+                 "还没有用量数据。在每台机器上运行 `gpool usage push`；或让节点自动上报：`gpool config usage_minutes=60`。"))
+        return
+    if args.host and args.host not in r["hosts"]:
+        raise SystemExit(tr(f"no usage from {args.host}; machines: ", f"没有 {args.host} 的用量；有数据的机器：") + ", ".join(r["hosts"]))
+
+    def row(name, e, tail=""):
+        usd = f"${e['cost']:,.2f}" + ("*" if e.get("unpriced") else "")
+        return f"  {name:<30} {usd:>12} {fmt_tok(e['in']):>8} {fmt_tok(e['out']):>8} {fmt_tok(e['cw']):>8} {fmt_tok(e['cr']):>8}{tail}"
+    head = f"  {'':<30} {'USD':>12} {'in':>8} {'out':>8} {'cache wr':>8} {'cache rd':>8}"
+    views = [(args.host, r["hosts"][args.host])] if args.host else \
+        [(tr("All machines", "全部机器"), r["all"])] + (list(r["hosts"].items()) if len(r["hosts"]) > 1 else [])
+    for i, (name, v) in enumerate(views):
+        when = tr(f", reported {fmt_dur(now() - v['ts'])} ago", f"，{fmt_dur(now() - v['ts'])}前上报") if v.get("ts") else ""
+        print(col(tr(f"{name} · {r['since']} to {r['today']}{when}", f"{name} · {r['since']} 到 {r['today']}{when}"), "1"))
+        print(head)
+        for m, e in sorted(v["models"].items(), key=lambda x: -x[1]["cost"]):
+            print(row(m, e))
+        if args.daily:
+            for d in sorted(v["days"]):
+                print(row(d, v["days"][d]))
+        print(row(tr("Total", "合计"), v["total"]) + ("\n" if i < len(views) - 1 else ""))
+    print(tr("Cost is what the API would charge (ccusage's estimate), not your subscription bill.",
+             "费用是按 API 价格折算的（ccusage 估算），不是订阅账单。")
+          + (tr(" * some models have no price yet and count as $0.", " * 有的模型还没有价格，按 $0 计。") if r["all"]["total"].get("unpriced") else ""))
+
+
 def cmd_config(args):
+    if args.kv and args.kv[0] in ("export", "apply"):
+        return cmd_config_file(args)
     if args.client:
         body = kv_body(args.kv)
         if "lang" in body:
@@ -4594,6 +5312,25 @@ def demo_pool(d: Path, lang="en"):
     pool.reply_message(m["id"], {"holder": "eval-agent", "text": t_("Got it: I'll checkpoint and exit at 22:40.",
                                                                     "收到，22:40 会存一次 checkpoint 并退出。")})
     pool.messages[-1]["ts"] = T - 1500
+    for hid, ago in (("ws", 5 * 3600), ("desktop", 2 * 3600)):
+        pool.messages.append({"id": new_id("M"), "ts": T - ago, "by": "gpool", "scope": "host", "target": hid, "auto": "idle", "note_id": None,
+                              "text": t_(f"{hid} has an idle GPU. If you have a fitting task, run it on that machine: gpool run -g 1 --requeue -m "
+                                         "'purpose' -- <command>. Otherwise ignore this.",
+                                         f"{hid} 有卡空着没人用。有合适的任务可以到那台机器上运行：gpool run -g 1 --requeue -m '用途' -- <命令>。没有就忽略。"),
+                              "delivered": {}, "replies": [], "shown_leases": [], "recipients": []})
+    pool.conf["usage_minutes"] = 60
+    rnd = random.Random(7)
+    for hid, scale, first in (("ws", 1.0, 60), ("desktop", 0.45, 45), ("laptop", 0.2, 30)):
+        days = {}
+        for k in range(first):
+            day = time.strftime("%Y-%m-%d", time.localtime(T - k * 86400))
+            if rnd.random() < 0.12:
+                continue
+            days[day] = {}
+            for model, share, price in (("claude-opus-5-6", 0.7, 1.0), ("claude-sonnet-5-6", 0.3, 0.4)):
+                x = scale * share * rnd.uniform(0.3, 1.6)
+                days[day][model] = {"in": x * 9e4, "out": x * 4e5, "cw": x * 3e6, "cr": x * 6e7, "cost": x * price * 60}
+        pool.usage_report({"host": hid, "hostname": hid, "days": days})
     for k in range(40):
         mt = pool.leases[lb].setdefault("metrics", {})
         mt.setdefault("tok/s", []).append([k * 50, 1800 + random.randint(-120, 120) + k * 3, T - 2 * 3600 + k * 180])
@@ -5016,6 +5753,9 @@ def cmd_node(args):
     term_sent: dict = {}     # pid/pgid -> when SIGTERM was sent
     print(f"gpool node {VERSION} on {hn} (wsl={wsl}) → {c.servers}", flush=True)
     up = None
+    uc, usage_minutes = Client(), [None]
+    uc.identify = False
+    threading.Thread(target=usage_loop, args=(uc, args, usage_minutes), daemon=True).start()
     while True:
         t0 = now()
         rep = {"host": args.host, "hostname": hn, "ts": t0, "version": VERSION}
@@ -5060,6 +5800,7 @@ def cmd_node(args):
                 up = False
             resp = None
         if resp and resp.get("ok"):
+            usage_minutes[0] = resp.get("usage_minutes")
             t = now()
             # 1) reclaimed leases: `gpool run` sends SIGTERM itself and SIGKILL at the deadline. This is the backstop:
             #    if the process group is still alive 5 s after the grace period (gpool run stuck or killed), SIGKILL it.
@@ -5279,11 +6020,26 @@ def main(argv=None):
 
     p = sub.add_parser("config", help=tr("pool settings: lang, owner_name, slurm_user, auto_add_nodes, max_gpus_per_project",
                                          "资源池设置：lang、owner_name、slurm_user、auto_add_nodes、max_gpus_per_project"))
-    p.add_argument("kv", nargs="*", metavar="KEY=VALUE")
+    p.add_argument("kv", nargs="*", metavar="KEY=VALUE | export [FILE] | apply FILE",
+                   help=tr("export / apply: all settings, policies and notes as one YAML file", "export / apply：把全部设置、策略和备注作为一个 YAML 文件导出 / 应用"))
+    p.add_argument("--dry-run", action="store_true", help=tr("apply: only show the changes", "apply：只看会改什么"))
+    p.add_argument("--force", action="store_true", help=tr("apply: ignore the revision check", "apply：不检查 revision"))
+    p.add_argument("--json", action="store_true", help=tr("export: JSON instead of YAML", "export：输出 JSON"))
     p.add_argument("--client", action="store_true", help=tr("change this machine's client.json instead (e.g. lang=zh)",
                                                             "改本机的 client.json（例如 lang=zh）"))
     p.add_argument("--as-owner", action="store_true", help=owner_help)
     p.set_defaults(fn=cmd_config)
+
+    p = sub.add_parser("usage", help=tr("Claude Code usage of all machines, combined and per machine (needs ccusage)",
+                                        "所有机器的 Claude Code 用量：合计和各台（需要 ccusage）"))
+    p.add_argument("action", nargs="?", choices=["show", "push", "forget"], default="show",
+                   help=tr("push: report this machine's usage; forget: delete a machine's records", "push：上报本机用量；forget：删除一台机器的记录"))
+    p.add_argument("--host", help=tr("only this machine (push: report under this name)", "只看这台（push：用这个名字上报）"))
+    p.add_argument("--days", type=int, default=30, help=tr("how far back (0 = everything)", "看最近几天（0 = 全部）"))
+    p.add_argument("--daily", action="store_true", help=tr("also one line per day", "再按天列出"))
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--as-owner", action="store_true", help=owner_help)
+    p.set_defaults(fn=cmd_usage)
 
     p = sub.add_parser("join", help=tr("(owner) print the commands that add machines and agents to this pool",
                                        "（主人）打印把机器和 Agent 加进资源池的命令"))
